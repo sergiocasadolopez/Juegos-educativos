@@ -30,7 +30,7 @@ class GestorPartidas:
             fecha_hora = datetime.now().strftime("%Y%m%d_%H%M%S")
             ruta_archivo = f"partida_guardada_{fecha_hora}.json"
 
-        # Estructura de datos que consolida todo el estado actual de la simulación
+        # Estructura de datos que consolida el estado actual de la simulación
         estado = {
             "fecha_guardado": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "año_actual": simulador.año_actual,

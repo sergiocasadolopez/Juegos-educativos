@@ -126,7 +126,7 @@ class AplicacionGUI:
         """Estructura el layout principal del juego: estadísticas, controles y log."""
         self.limpiar_ventana()
 
-        # Banner de Noticia/Evento de Turno a todo lo ancho
+        # Banner de Noticia/Evento de Turno
         self.lbl_aviso_noticia = tk.Label(
             self.root,
             text="",

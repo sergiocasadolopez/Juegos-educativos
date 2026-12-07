@@ -257,7 +257,7 @@ class AplicacionGUI:
         self.canvas_plot.draw()
 
     # =====================================================================
-    # MODULO 3: CONTROLADOR Y GESTIÓN DE FLUJO (MÉTODO CONTROLADOR)
+    # MODULO 3: CONTROLADOR Y GESTIÓN DE FLUJO (CONTROLADOR)
     # =====================================================================
     def iniciar_juego(self):
         """
