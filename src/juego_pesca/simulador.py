@@ -11,7 +11,7 @@ except ImportError:
 
 
 # =====================================================================
-# MODULO 1: MODELO DE DATOS Y LÓGICA DEL SISTEMA (BACKEND)
+# MÓDULO 1: MODELO DE DATOS Y LÓGICA DEL SISTEMA (BACKEND)
 # =====================================================================
 class Alumno:
     """
@@ -62,7 +62,7 @@ class SimuladorPesca:
 
     def calcular_precio_barco(self):
         """
-        Calcula el precio de alquiler de barcos para el mes actual en base a la oferta/demanda.
+        Calcula el precio de alquiler de barcos para el mes actual basándose en la oferta/demanda.
         """
         factor_demanda = self.barcos_totales_mes_anterior / float(config.BARCOS_TOTALES_REF)
         precio = self.precio_base_barco * (0.90 + 0.10 * factor_demanda)

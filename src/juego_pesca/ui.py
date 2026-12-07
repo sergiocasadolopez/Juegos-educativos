@@ -21,7 +21,7 @@ sns.set_theme(style=config.SEABORN_STYLE)
 
 
 # =====================================================================
-# MODULO 2: VISTA E INTERFAZ GRÁFICA DE USUARIO (GUI - TKINTER)
+# MÓDULO 2: VISTA E INTERFAZ GRÁFICA DE USUARIO (GUI - TKINTER)
 # =====================================================================
 class AplicacionGUI:
     """
@@ -257,7 +257,7 @@ class AplicacionGUI:
         self.canvas_plot.draw()
 
     # =====================================================================
-    # MODULO 3: CONTROLADOR Y GESTIÓN DE FLUJO (CONTROLADOR)
+    # MÓDULO 3: CONTROLADOR Y GESTIÓN DE FLUJO (CONTROLADOR)
     # =====================================================================
     def iniciar_juego(self):
         """

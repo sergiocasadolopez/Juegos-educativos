@@ -33,7 +33,7 @@ class GestorPartidas:
         # Estructura de datos que consolida el estado actual de la simulación
         estado = {
             "fecha_guardado": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "año_actual": simulador.año_actual,
+            "año_actual": simulador.ano_actual,
             "turno_actual": simulador.turno_actual,
             "poder_adquisitivo": simulador.poder_adquisitivo,
             "ipc_actual": simulador.ipc_actual,
@@ -61,7 +61,7 @@ class GestorPartidas:
             simulador = SimuladorInmobiliario(nombres)
 
         # Restauración de variables macroeconómicas globales
-        simulador.año_actual = estado["año_actual"]
+        simulador.ano_actual = estado["año_actual"]
         simulador.turno_actual = estado["turno_actual"]
         simulador.poder_adquisitivo = estado["poder_adquisitivo"]
         simulador.ipc_actual = estado["ipc_actual"]
@@ -199,7 +199,7 @@ class SimuladorInmobiliario:
             for i, n in enumerate(nombres_empresas)
         ]
 
-        self.año_actual = config.ANIO_INICIAL
+        self.ano_actual = config.ANIO_INICIAL
         self.turno_actual = 0
         self.demanda_insatisfecha_acumulada = 0
         self.impuesto_ricos = False
@@ -227,7 +227,7 @@ class SimuladorInmobiliario:
         """Actualiza el IPC mediante una fluctuación aleatoria para reflejar inflación/deflación."""
         variacion_porcentual = random.uniform(config.IPC_VARIACION_MIN, config.IPC_VARIACION_MAX)
         self.ipc_actual = self.ipc_actual * (1 + variacion_porcentual)
-        self.historial_anios.append(self.año_actual)
+        self.historial_anios.append(self.ano_actual)
         self.historial_ipc.append(self.ipc_actual)
 
     def estimar_demanda_y_costes(self):
@@ -345,7 +345,7 @@ class SimuladorInmobiliario:
         ratio_media = min(1.0, ratio_ventas_base * mod_media)
         ratio_alta = min(1.0, ratio_ventas_base * mod_alta)
 
-        log = f"--- RESULTADOS AÑO {self.año_actual} ---\n"
+        log = f"--- RESULTADOS AÑO {self.ano_actual} ---\n"
         log += log_evento_consecuencias
 
         factor_inflacion = self.ipc_actual / 100.0
@@ -447,7 +447,7 @@ class SimuladorInmobiliario:
                 )
 
         self.avanzar_demografia(oferta_total, demanda_neta)
-        self.año_actual += config.PASO_ANIOS
+        self.ano_actual += config.PASO_ANIOS
         self.turno_actual += 1
         if self.turno_actual < config.MAX_TURNOS:
             self.avanzar_ipc()
