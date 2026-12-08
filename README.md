@@ -13,11 +13,12 @@ Juegos-educativos/
 ├── LICENSE
 ├── README.md
 └── src/
-    ├── juego_viviendas/
+    ├── Simulador_inmobiliario/
     │   ├── __init__.py
     │   ├── config.py       # Parámetros macroeconómicos, demográficos y de interfaz
-    │   ├── simulador.py    # Constructora, SimuladorInmobiliario y GestorPartidas
-    │   ├── ui.py           # Interfaz Tkinter (AplicacionGUI) y gráficas en Canvas
+    │   ├── simulador.py    # Motor, empresas y persistencia de partidas
+    │   ├── graficas.py     # Gráficas finales de capital y demografía
+    │   ├── ui.py           # Interfaz Tkinter, gráficas en Canvas y temporizador
     │   └── main.py         # Punto de entrada principal
     └── juego_pesca/
         ├── __init__.py
@@ -31,16 +32,16 @@ Juegos-educativos/
 
 ## Simuladores incluidos
 
-### 1. Simulador de Mercado Inmobiliario (`src/juego_viviendas`)
+### 1. Simulador de Mercado Inmobiliario (`src/Simulador_inmobiliario`)
 Simulación por turnos quinquenales (hasta 20 turnos / 100 años desde 2025) donde distintos equipos gestionan empresas constructoras.
 
 - **Modelo demográfico y de mercado**: Calcula la demanda neta de vivienda a partir de cohortes de edad, natalidad, defunciones y demanda insatisfecha acumulada.
 - **Variables macroeconómicas**: Evolución dinámica del IPC, poder adquisitivo, costes por calidad (`Baja`, `Media`, `Alta`) y eventos aleatorios de mercado (incluyendo un impuesto de lujo en la mitad de la partida).
 - **Gestión financiera**: Control de stock remanente con costes de IBI y mantenimiento, financiación automática mediante préstamos bancarios ante falta de liquidez y declaración de quiebra tras 2 turnos consecutivos con capital negativo.
 - **Interfaz y utilidades**:
-  - Ventanas independientes para visualizar la variación del IPC y la rentabilidad neta por empresa.
+  - Ventanas independientes para el IPC, la rentabilidad y la pirámide demográfica, además de un temporizador configurable para el aula.
   - Guardado y carga de partidas en formato JSON (`GestorPartidas`).
-  - Pantalla de ranking final y exportación de informe académico en texto plano (`.txt`).
+  - Pantalla de ranking final, gráficos de capital y demografía exportados a PNG y exportación de informe académico en texto plano (`.txt`).
 
 ### 2. Simulador de Pesca Escolar (`src/juego_pesca`)
 Simulación mensual a lo largo de un año escolar (septiembre a agosto) centrada en la sostenibilidad de un ecosistema marino y la competencia económica entre flotas.
@@ -56,7 +57,7 @@ Simulación mensual a lo largo de un año escolar (septiembre a agosto) centrada
 ## Requisitos
 
 - **Python 3** con soporte para **Tkinter** (incluido habitualmente en la instalación estándar de Python en Windows).
-- Para el **Simulador de Mercado Inmobiliario**: solo requiere la biblioteca estándar de Python.
+- Para el **Simulador de Mercado Inmobiliario**: requiere además `matplotlib` para generar los gráficos finales.
 - Para el **Simulador de Pesca Escolar**: requiere además `matplotlib` y `seaborn`:
 
 ```bash
@@ -71,11 +72,11 @@ Desde la raíz del repositorio:
 
 ### Simulador de Mercado Inmobiliario
 ```bash
-python src/juego_viviendas/main.py
+python src/Simulador_inmobiliario/main.py
 ```
 o bien como módulo:
 ```bash
-python -m src.juego_viviendas.main
+python -m src.Simulador_inmobiliario.main
 ```
 
 ### Simulador de Pesca Escolar

@@ -33,16 +33,23 @@ class GestorPartidas:
         # Estructura de datos que consolida el estado actual de la simulación
         estado = {
             "fecha_guardado": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "año_actual": simulador.ano_actual,
+            "presupuesto_inicial": simulador.presupuesto_inicial,
+            "año_actual": simulador.año_actual,
             "turno_actual": simulador.turno_actual,
             "poder_adquisitivo": simulador.poder_adquisitivo,
             "ipc_actual": simulador.ipc_actual,
             "historial_ipc": simulador.historial_ipc,
             "historial_anios": simulador.historial_anios,
+            "cohortes": simulador.cohortes,
+            "costes_base": simulador.costes_base,
+            "costes_actuales": simulador.costes_actuales,
             "demanda_insatisfecha_acumulada": simulador.demanda_insatisfecha_acumulada,
             "impuesto_ricos": simulador.impuesto_ricos,
-            "pool_eventos": simulador.pool_eventos,
-            "eventos_usados": simulador.eventos_usados,
+            "pool_eventos": [list(ev) for ev in simulador.pool_eventos],
+            "eventos_usados": [list(ev) for ev in simulador.eventos_usados],
+            "evento_anunciado": (
+                list(simulador.evento_anunciado) if simulador.evento_anunciado else None
+            ),
             "empresas": [emp.to_dict() for emp in simulador.empresas],
         }
 
@@ -61,16 +68,22 @@ class GestorPartidas:
             simulador = SimuladorInmobiliario(nombres)
 
         # Restauración de variables macroeconómicas globales
-        simulador.ano_actual = estado["año_actual"]
+        simulador.presupuesto_inicial = estado.get(
+            "presupuesto_inicial", simulador.presupuesto_inicial
+        )
+        simulador.año_actual = estado.get("año_actual", estado.get("ano_actual", config.ANIO_INICIAL))
         simulador.turno_actual = estado["turno_actual"]
         simulador.poder_adquisitivo = estado["poder_adquisitivo"]
         simulador.ipc_actual = estado["ipc_actual"]
         simulador.historial_ipc = estado["historial_ipc"]
         simulador.historial_anios = estado["historial_anios"]
+        simulador.cohortes = estado.get("cohortes", simulador.cohortes)
+        simulador.costes_base = estado.get("costes_base", simulador.costes_base)
+        simulador.costes_actuales = estado.get("costes_actuales", simulador.costes_actuales)
         simulador.demanda_insatisfecha_acumulada = estado["demanda_insatisfecha_acumulada"]
         simulador.impuesto_ricos = estado["impuesto_ricos"]
-        simulador.pool_eventos = estado["pool_eventos"]
-        simulador.eventos_usados = estado["eventos_usados"]
+        simulador.pool_eventos = [tuple(ev) for ev in estado["pool_eventos"]]
+        simulador.eventos_usados = [tuple(ev) for ev in estado["eventos_usados"]]
 
         # Reconstrucción de la lista de empresas y sus balances particulares
         simulador.empresas = []
@@ -79,8 +92,10 @@ class GestorPartidas:
             emp.from_dict(emp_data)
             simulador.empresas.append(emp)
 
-        # Actualiza el banner del evento del nuevo turno restaurado
-        simulador.preparar_siguiente_evento()
+        if estado.get("evento_anunciado"):
+            simulador.evento_anunciado = tuple(estado["evento_anunciado"])
+        else:
+            simulador.preparar_siguiente_evento()
         return simulador, estado["fecha_guardado"]
 
 
@@ -142,8 +157,8 @@ class Constructora:
             "historial_beneficio": self.historial_beneficio,
             "total_construidas": self.total_construidas,
             "total_vendidas": self.total_vendidas,
-            "préstamo_pendiente": self.prestamo_pendiente,
-            "interés_acumulado": self.interes_acumulado,
+            "prestamo_pendiente": self.prestamo_pendiente,
+            "interes_acumulado": self.interes_acumulado,
             "turnos_negativo": self.turnos_negativo,
             "quebrada": self.quebrada,
         }
@@ -165,8 +180,8 @@ class Constructora:
         self.historial_beneficio = data["historial_beneficio"]
         self.total_construidas = data["total_construidas"]
         self.total_vendidas = data["total_vendidas"]
-        self.prestamo_pendiente = data["préstamo_pendiente"]
-        self.interes_acumulado = data["interés_acumulado"]
+        self.prestamo_pendiente = data.get("prestamo_pendiente", data.get("préstamo_pendiente", 0.0))
+        self.interes_acumulado = data.get("interes_acumulado", data.get("interés_acumulado", 0.0))
         self.turnos_negativo = data.get("turnos_negativo", 0)
         self.quebrada = data.get("quebrada", False)
 
@@ -199,7 +214,7 @@ class SimuladorInmobiliario:
             for i, n in enumerate(nombres_empresas)
         ]
 
-        self.ano_actual = config.ANIO_INICIAL
+        self.año_actual = config.ANIO_INICIAL
         self.turno_actual = 0
         self.demanda_insatisfecha_acumulada = 0
         self.impuesto_ricos = False
@@ -211,6 +226,20 @@ class SimuladorInmobiliario:
         self.evento_anunciado = None
         self.preparar_siguiente_evento()
         self.estimar_demanda_y_costes()
+
+    @property
+    def ano_actual(self):
+        """Alias sin tilde para mantener compatibilidad con partidas y clientes antiguos."""
+        return self.año_actual
+
+    @ano_actual.setter
+    def ano_actual(self, valor):
+        self.año_actual = valor
+
+    @staticmethod
+    def etiquetas_cohortes():
+        """Devuelve las etiquetas de los 18 tramos quinquenales de edad."""
+        return [f"{i * 5}-{i * 5 + 4}" if i < 17 else "85+" for i in range(18)]
 
     def preparar_siguiente_evento(self):
         """Determina de forma anticipada el evento del próximo turno (para el banner informativo)."""
@@ -226,8 +255,10 @@ class SimuladorInmobiliario:
     def avanzar_ipc(self):
         """Actualiza el IPC mediante una fluctuación aleatoria para reflejar inflación/deflación."""
         variacion_porcentual = random.uniform(config.IPC_VARIACION_MIN, config.IPC_VARIACION_MAX)
-        self.ipc_actual = self.ipc_actual * (1 + variacion_porcentual)
-        self.historial_anios.append(self.ano_actual)
+        self.ipc_actual = max(
+            config.IPC_MINIMO, self.ipc_actual * (1 + variacion_porcentual)
+        )
+        self.historial_anios.append(self.año_actual)
         self.historial_ipc.append(self.ipc_actual)
 
     def estimar_demanda_y_costes(self):
@@ -256,61 +287,61 @@ class SimuladorInmobiliario:
 
         return max(0, int(demanda_estimada)), int(casas_liberadas)
 
+    def calcular_coste_construccion(self, cant_b, cant_m, cant_a, costes_ref=None):
+        """Calcula el coste de construcción con recargo por cada bloque de cinco viviendas."""
+        cantidades = (cant_b, cant_m, cant_a)
+        if any(not isinstance(cantidad, int) or cantidad < 0 for cantidad in cantidades):
+            raise ValueError("Las cantidades de viviendas deben ser enteros no negativos.")
+        costes_ref = self.costes_actuales if costes_ref is None else costes_ref
+        total_unidades = sum(cantidades)
+        factor_coste_variable = 1.0 + (
+            total_unidades // config.TAMANO_BLOQUE_CONSTRUCCION
+        ) * config.RECARGO_CONSTRUCCION_POR_BLOQUE
+        coste_base = (
+            cant_b * costes_ref["Baja"]
+            + cant_m * costes_ref["Media"]
+            + cant_a * costes_ref["Alta"]
+        )
+        return coste_base * factor_coste_variable
+
     def aplicar_decision_construccion(self, empresa, b, m, a):
         """
         Registra las viviendas a construir por una empresa en el turno actual y gestiona
         su financiación (solicitando préstamo automático si el coste supera su liquidez).
         """
-        coste = (
-            (b * self.costes_actuales["Baja"])
-            + (m * self.costes_actuales["Media"])
-            + (a * self.costes_actuales["Alta"])
-        )
+        coste = self.calcular_coste_construccion(b, m, a)
         empresa.const_b, empresa.const_m, empresa.const_a = b, m, a
 
-        # Si el coste de producción excede el balance, se solicita financiación de deuda automática
-        if coste > empresa.dinero:
-            faltante = coste - empresa.dinero
-            empresa.prestamo_pendiente = faltante
+        # Solo se financia el coste que excede la caja positiva disponible.
+        disponible = max(0.0, empresa.dinero)
+        if coste > disponible:
+            faltante = coste - disponible
+            empresa.dinero -= disponible
+            empresa.prestamo_pendiente += faltante
             tasa_interes = 3 * (self.ipc_actual / 100.0) / 100.0
             tasa_interes = max(config.TASA_INTERES_MIN, min(config.TASA_INTERES_MAX, tasa_interes))
-            empresa.interes_acumulado = faltante * tasa_interes
-            empresa.dinero = 0.0 - faltante
+            empresa.interes_acumulado += faltante * tasa_interes
         else:
             empresa.dinero -= coste
+        return coste
 
     def resolver_mercado(self):
-        """
-        Procesa las compras y ventas del turno. Aplica la oferta total del mercado frente a la
-        demanda para establecer precios finales de venta y la asignación proporcional de ventas.
-        """
-        empresas_activas = [e for e in self.empresas if not e.quebrada]
-        oferta_baja = sum(e.const_b + e.stock_b for e in empresas_activas)
-        oferta_media = sum(e.const_m + e.stock_m for e in empresas_activas)
-        oferta_alta = sum(e.const_a + e.stock_a for e in empresas_activas)
+        """Resuelve el evento, los precios y las ventas del turno actual."""
+        demanda_neta, _ = self.estimar_demanda_y_costes()
+        costes_turno = self.costes_actuales.copy()
+
+        empresas_activas = [emp for emp in self.empresas if not emp.quebrada]
+        oferta_baja = sum(emp.const_b + emp.stock_b for emp in empresas_activas)
+        oferta_media = sum(emp.const_m + emp.stock_m for emp in empresas_activas)
+        oferta_alta = sum(emp.const_a + emp.stock_a for emp in empresas_activas)
         oferta_total = oferta_baja + oferta_media + oferta_alta
 
-        # Relación de escasez: si la oferta es baja frente a la demanda, los precios suben
-        demanda_neta, _ = self.estimar_demanda_y_costes()
-        ratio_mercado = demanda_neta / max(1.0, oferta_total)
-        factor_escasez = math.pow(ratio_mercado, 0.4) if oferta_total > 0 else 1.0
-
-        # Atractivo de compra modificado por el poder adquisitivo actual
-        atractivo_baja = 1.3 - (self.poder_adquisitivo * 0.3)
-        atractivo_media = 0.5 + (self.poder_adquisitivo * 0.5)
-        atractivo_alta = math.pow(self.poder_adquisitivo, 2)
-
-        precio_venta_b = max(
-            self.costes_actuales["Baja"] * 0.4,
-            self.costes_actuales["Baja"] * 1.3 * factor_escasez * atractivo_baja,
-        )
-
-        # Aplicación y resolución del evento activo
         nombre_ev, d_pa, d_ipc, es_impuesto = self.evento_anunciado
         if es_impuesto:
             self.impuesto_ricos = True
-            log_evento_consecuencias = (
-                "🔴 IMPACTO: Costes incrementados permanentemente: +5% Baja, +7% Media, +10% Alta\n"
+            log_evento = (
+                "🔴 IMPACTO: Impuesto de lujo aprobado. A partir del próximo turno los costes "
+                "subirán permanentemente: +5% Baja, +7% Media, +10% Alta\n"
             )
         else:
             if self.pool_eventos:
@@ -320,102 +351,90 @@ class SimuladorInmobiliario:
                 min(config.PODER_ADQUISITIVO_MAX, self.poder_adquisitivo + d_pa),
             )
             self.ipc_actual = max(config.IPC_MINIMO, self.ipc_actual + d_ipc)
-            log_evento_consecuencias = (
-                f"📢 RESOLUCIÓN EVENTO: {nombre_ev} (Poder Adq: {d_pa:+.2f} | IPC: {d_ipc:+.1f}%)\n"
+            log_evento = (
+                f"📢 RESOLUCIÓN EVENTO: {nombre_ev} "
+                f"(Poder Adq: {d_pa:+.2f} | IPC: {d_ipc:+.1f} pts)\n"
             )
             self.eventos_usados.append((nombre_ev, d_pa, d_ipc))
 
+        ratio_mercado = demanda_neta / max(1.0, oferta_total)
+        factor_escasez = math.pow(ratio_mercado, 0.4) if oferta_total > 0 else 1.0
+        atractivo_baja = 1.3 - self.poder_adquisitivo * 0.3
+        atractivo_media = 0.5 + self.poder_adquisitivo * 0.5
+        atractivo_alta = math.pow(self.poder_adquisitivo, 2)
+
+        precio_venta_b = max(
+            costes_turno["Baja"] * 0.4,
+            costes_turno["Baja"] * 1.3 * factor_escasez * atractivo_baja,
+        )
         precio_venta_m = max(
-            self.costes_actuales["Media"] * 0.4,
-            self.costes_actuales["Media"] * 1.4 * factor_escasez * atractivo_media,
+            costes_turno["Media"] * 0.4,
+            costes_turno["Media"] * 1.4 * factor_escasez * atractivo_media,
         )
         precio_venta_a = max(
-            self.costes_actuales["Alta"] * 0.4,
-            self.costes_actuales["Alta"] * 1.5 * factor_escasez * atractivo_alta,
+            costes_turno["Alta"] * 0.4,
+            costes_turno["Alta"] * 1.5 * factor_escasez * atractivo_alta,
         )
 
-        # Tasa de absorción de mercado según la oferta disponible global
         ratio_ventas_base = min(1.0, demanda_neta / max(1.0, oferta_total))
-
         mod_baja = min(1.3, 1.0 / max(0.4, self.poder_adquisitivo))
         mod_media = min(1.0, self.poder_adquisitivo * 1.1)
         mod_alta = max(0.05, min(1.0, math.pow(self.poder_adquisitivo, 2.5)))
-
         ratio_baja = min(1.0, ratio_ventas_base * mod_baja)
         ratio_media = min(1.0, ratio_ventas_base * mod_media)
         ratio_alta = min(1.0, ratio_ventas_base * mod_alta)
 
-        log = f"--- RESULTADOS AÑO {self.ano_actual} ---\n"
-        log += log_evento_consecuencias
-
+        log = f"--- RESULTADOS AÑO {self.año_actual} ---\n{log_evento}"
+        log += (
+            f"Precios de venta: Baja {precio_venta_b:,.0f}€ | "
+            f"Media {precio_venta_m:,.0f}€ | Alta {precio_venta_a:,.0f}€\n"
+        )
         factor_inflacion = self.ipc_actual / 100.0
+
         for emp in self.empresas:
             if emp.quebrada:
                 continue
 
-            of_b, of_m, of_a = (
-                emp.const_b + emp.stock_b,
-                emp.const_m + emp.stock_m,
-                emp.const_a + emp.stock_a,
-            )
-            vendidas_b = int(of_b * ratio_baja)
-            vendidas_m = int(of_m * ratio_media)
-            vendidas_a = int(of_a * ratio_alta)
+            oferta_emp_b = emp.const_b + emp.stock_b
+            oferta_emp_m = emp.const_m + emp.stock_m
+            oferta_emp_a = emp.const_a + emp.stock_a
+            vendidas_b = int(oferta_emp_b * ratio_baja)
+            vendidas_m = int(oferta_emp_m * ratio_media)
+            vendidas_a = int(oferta_emp_a * ratio_alta)
             total_vendidas = vendidas_b + vendidas_m + vendidas_a
+            emp.stock_b = oferta_emp_b - vendidas_b
+            emp.stock_m = oferta_emp_m - vendidas_m
+            emp.stock_a = oferta_emp_a - vendidas_a
 
-            # El remanente pasa a formar parte del inventario (stock) disponible para el siguiente turno
-            emp.stock_b, emp.stock_m, emp.stock_a = (
-                of_b - vendidas_b,
-                of_m - vendidas_m,
-                of_a - vendidas_a,
-            )
-
-            # Penalizaciones por costes de IBI y mantenimiento del stock no vendido (5% de su valor base)
-            coste_mantenimiento_stock = 0.0
-            coste_mantenimiento_stock += emp.stock_b * (
-                self.costes_base["Baja"] * config.TASA_MANTENIMIENTO_STOCK * factor_inflacion
-            )
-            coste_mantenimiento_stock += emp.stock_m * (
-                self.costes_base["Media"] * config.TASA_MANTENIMIENTO_STOCK * factor_inflacion
-            )
-            coste_mantenimiento_stock += emp.stock_a * (
-                self.costes_base["Alta"] * config.TASA_MANTENIMIENTO_STOCK * factor_inflacion
-            )
-
+            coste_mantenimiento_stock = (
+                emp.stock_b * self.costes_base["Baja"]
+                + emp.stock_m * self.costes_base["Media"]
+                + emp.stock_a * self.costes_base["Alta"]
+            ) * config.TASA_MANTENIMIENTO_STOCK * factor_inflacion
             ingresos = (
-                (vendidas_b * precio_venta_b)
-                + (vendidas_m * precio_venta_m)
-                + (vendidas_a * precio_venta_a)
+                vendidas_b * precio_venta_b
+                + vendidas_m * precio_venta_m
+                + vendidas_a * precio_venta_a
+            )
+            total_construidas_turno = emp.const_b + emp.const_m + emp.const_a
+            gastos = self.calcular_coste_construccion(
+                emp.const_b, emp.const_m, emp.const_a, costes_turno
             )
 
-            # Coste variable directo añadido por cantidad de viviendas construidas en el turno
-            total_construidas_turno = emp.const_b + emp.const_m + emp.const_a
-            # Se aplica un recargo progresivo del 1.5% por cada 5 viviendas para modelar la escasez de recursos locales
-            factor_coste_variable = 1.0 + (
-                total_construidas_turno // config.TAMANO_BLOQUE_CONSTRUCCION
-            ) * config.RECARGO_CONSTRUCCION_POR_BLOQUE
-
-            gastos = (
-                (emp.const_b * self.costes_actuales["Baja"])
-                + (emp.const_m * self.costes_actuales["Media"])
-                + (emp.const_a * self.costes_actuales["Alta"])
-            ) * factor_coste_variable
-
-            pago_deuda = 0.0
-            if emp.prestamo_pendiente > 0:
-                pago_deuda = emp.prestamo_pendiente + emp.interes_acumulado
-                emp.dinero -= pago_deuda
+            devolucion_principal = emp.prestamo_pendiente
+            interes_pagado = emp.interes_acumulado
+            if devolucion_principal > 0 or interes_pagado > 0:
+                emp.dinero -= devolucion_principal + interes_pagado
                 emp.prestamo_pendiente = 0.0
                 emp.interes_acumulado = 0.0
 
-            beneficio = ingresos - gastos - pago_deuda - coste_mantenimiento_stock
+            beneficio = ingresos - gastos - interes_pagado - coste_mantenimiento_stock
             emp.dinero += ingresos - coste_mantenimiento_stock
+            emp.const_b = emp.const_m = emp.const_a = 0
 
-            if gastos > 0:
-                rentabilidad = (beneficio / gastos) * 100
-            else:
-                rentabilidad = 100.0 if beneficio > 0 else 0.0
-
+            rentabilidad = (beneficio / gastos) * 100 if gastos > 0 else (
+                100.0 if beneficio > 0 else 0.0
+            )
             emp.historial_rentabilidad.append(rentabilidad)
             emp.historial_dinero.append(emp.dinero)
             emp.historial_inversion.append(gastos)
@@ -423,35 +442,42 @@ class SimuladorInmobiliario:
             emp.total_construidas += total_construidas_turno
             emp.total_vendidas += total_vendidas
 
-            # Verificación del estado de insolvencia permanente
             if emp.dinero < 0:
                 emp.turnos_negativo += 1
                 if emp.turnos_negativo >= config.TURNOS_NEGATIVO_QUIEBRA:
                     emp.quebrada = True
-                    log += f"💥 ¡LA EMPRESA {emp.nombre} HA QUEBRADO! Capital negativo continuado durante 2 turnos.\n"
+                    log += (
+                        f"💥 ¡LA EMPRESA {emp.nombre} HA QUEBRADO! "
+                        "Capital negativo continuado durante 2 turnos.\n"
+                    )
                 else:
-                    log += f"⚠️ {emp.nombre} tiene capital negativo. ¡Peligro de quiebra si continúa el próximo turno!\n"
+                    log += (
+                        f"⚠️ {emp.nombre} tiene capital negativo. "
+                        "¡Peligro de quiebra si continúa el próximo turno!\n"
+                    )
             else:
                 emp.turnos_negativo = 0
 
-            log_deuda = f" | Deuda pagada: {pago_deuda:,.0f}€" if pago_deuda > 0 else ""
+            log_deuda = (
+                f" | Préstamo devuelto: {devolucion_principal:,.0f}€ "
+                f"(Int: {interes_pagado:,.0f}€)"
+                if devolucion_principal > 0 else ""
+            )
             log_mantenimiento = (
                 f" | IBI y Mant. Stock: {coste_mantenimiento_stock:,.0f}€"
-                if coste_mantenimiento_stock > 0
-                else ""
+                if coste_mantenimiento_stock > 0 else ""
             )
             if not emp.quebrada:
                 log += (
-                    f"{emp.nombre}: Inversión: {float(gastos):,.0f}€ | Beneficio: {float(beneficio):,.0f}€"
-                    f"{log_deuda}{log_mantenimiento} | Rentabilidad: {float(rentabilidad):.1f}%\n"
+                    f"{emp.nombre}: Inversión: {gastos:,.0f}€ | "
+                    f"Beneficio: {beneficio:,.0f}€{log_deuda}{log_mantenimiento} | "
+                    f"Rentabilidad: {rentabilidad:.1f}%\n"
                 )
 
         self.avanzar_demografia(oferta_total, demanda_neta)
-        self.ano_actual += config.PASO_ANIOS
+        self.año_actual += config.PASO_ANIOS
         self.turno_actual += 1
-        if self.turno_actual < config.MAX_TURNOS:
-            self.avanzar_ipc()
-
+        self.avanzar_ipc()
         self.preparar_siguiente_evento()
         return log
 

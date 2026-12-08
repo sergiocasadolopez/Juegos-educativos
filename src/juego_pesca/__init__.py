@@ -1,8 +1,13 @@
 """Paquete del Simulador de Pesca Escolar."""
 
-from .main import main
-from .simulador import Alumno, SimuladorPesca
-from .ui import AplicacionGUI
+if __package__:
+    from .main import main
+    from .simulador import Alumno, SimuladorPesca
+    from .ui import AplicacionGUI
+else:
+    from main import main
+    from simulador import Alumno, SimuladorPesca
+    from ui import AplicacionGUI
 
 __all__ = [
     "Alumno",
@@ -10,3 +15,6 @@ __all__ = [
     "SimuladorPesca",
     "main",
 ]
+
+if __name__ == "__main__":
+    main()
