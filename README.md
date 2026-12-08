@@ -93,3 +93,7 @@ python -m src.juego_pesca.main
 ## Licencia
 
 Este proyecto se distribuye bajo la licencia **GNU Affero General Public License v3.0 (AGPL-3.0)**. Consulta el archivo `LICENSE` para más detalles.
+
+## Releases
+
+[Descargar las releases en GitHub](https://github.com/sergiocasadolopez/Juegos-educativos/releases)
