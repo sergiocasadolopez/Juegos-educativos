@@ -4,7 +4,7 @@ para el Simulador de Pesca Escolar.
 """
 
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -39,6 +39,7 @@ class AplicacionGUI:
     def __init__(self, root):
         self.frame_inicio = None
         self.entry_nombres = None
+        self.var_perfil = tk.StringVar(value=config.PERFIL_POR_DEFECTO)
         self.panel_superior = None
         self.lbl_info_mercado = None
         self.frame_grafica = None
@@ -80,15 +81,36 @@ class AplicacionGUI:
             bg=config.COLOR_FONDO,
             fg="#2980b9",
         ).pack(pady=20)
+
         tk.Label(
             self.frame_inicio,
-            text="Introduce los nombres de las empresas separados por comas:\n(Ejemplo: Equipo 1, Equipo 2, Equipo 3)",
+            text="Introduce los nombres de las empresas separados por comas:\n(Ejemplo: Equipo 1, Equipo 2, Equipo 3, Equipo 4)",
             bg=config.COLOR_FONDO,
             font=("Arial", 12),
         ).pack(pady=10)
 
         self.entry_nombres = tk.Entry(self.frame_inicio, width=50, font=("Arial", 12))
         self.entry_nombres.pack(pady=10)
+
+        frame_perfil = tk.Frame(self.frame_inicio, bg=config.COLOR_FONDO)
+        frame_perfil.pack(pady=10)
+
+        tk.Label(
+            frame_perfil,
+            text="Escenario biológico y económico:",
+            bg=config.COLOR_FONDO,
+            font=("Arial", 11, "bold"),
+        ).pack(side="left", padx=8)
+
+        combo_perfil = ttk.Combobox(
+            frame_perfil,
+            textvariable=self.var_perfil,
+            values=list(config.PERFILES_DIFICULTAD.keys()),
+            state="readonly",
+            width=26,
+            font=("Arial", 11),
+        )
+        combo_perfil.pack(side="left")
 
         tk.Button(
             self.frame_inicio,
@@ -115,7 +137,7 @@ class AplicacionGUI:
         self.lbl_info_mercado = tk.Label(
             self.panel_superior,
             text="",
-            font=("Courier", 11, "bold"),
+            font=("Courier", 10, "bold"),
             justify="left",
             bg=config.COLOR_PANEL_SUPERIOR,
             fg="#2c3e50",
@@ -131,8 +153,11 @@ class AplicacionGUI:
         # --- Panel Central: Tabla Dinámica de Decisiones ---
         self.panel_central = tk.LabelFrame(
             self.root,
-            text="Flota Pesquera (Completar todos a la vez)",
-            font=("Arial", 12, "bold"),
+            text=(
+                f"Flota Pesquera — Escenario: {self.simulador.perfil_nombre} "
+                f"(+{self.simulador.recargo_barco_extra * 100:.0f}% coste extra por barco > {config.BARCOS_REF_POR_EQUIPO})"
+            ),
+            font=("Arial", 11, "bold"),
             padx=10,
             pady=10,
             bg=config.COLOR_PANEL_CENTRAL,
@@ -140,9 +165,9 @@ class AplicacionGUI:
         self.panel_central.pack(fill="x", padx=10, pady=5)
 
         cabeceras = [
-            ("Empresa", 15),
+            ("Empresa", 16),
             ("Capital", 16),
-            ("Barcos Máx. (c/créd.)", 20),
+            ("Capacidad Flota", 20),
             ("¿Cuántos alquilas?", 18),
         ]
         for col_idx, (texto, ancho) in enumerate(cabeceras):
@@ -262,7 +287,7 @@ class AplicacionGUI:
             self.simulador.umbral_peligro,
             color="#e74c3c",
             linestyle="--",
-            label=f"Peligro ({_formatear_k(self.simulador.umbral_peligro)})",
+            label=f"Peligro/Allee ({_formatear_k(self.simulador.umbral_peligro)})",
         )
 
         if historial:
@@ -309,7 +334,7 @@ class AplicacionGUI:
     def iniciar_juego(self):
         """
         Controlador: Valida la entrada de participantes (no vacía y sin duplicados)
-        e inicializa el simulador principal.
+        e inicializa el simulador con el perfil seleccionado.
         """
         nombres = [n.strip() for n in self.entry_nombres.get().split(",") if n.strip()]
         if not nombres:
@@ -331,7 +356,7 @@ class AplicacionGUI:
             )
             return
 
-        self.simulador = SimuladorPesca(nombres)
+        self.simulador = SimuladorPesca(nombres, perfil=self.var_perfil.get())
         self.frame_inicio.destroy()
         self.crear_pantalla_principal()
         self.actualizar_pantalla()
@@ -346,7 +371,7 @@ class AplicacionGUI:
         # 1. Actualizar gráfica siempre (incluyendo el cierre de agosto)
         self.dibujar_grafica_ecosistema()
 
-        # 2. Caso de fin de año: actualizar saldos finales, cabecera y mostrar veredicto
+        # 2. Caso de fin de año
         if juego_terminado:
             pob_final = self.simulador.poblacion_peces
             if pob_final < self.simulador.umbral_peligro:
@@ -360,16 +385,17 @@ class AplicacionGUI:
                 mensaje_eco = "El ecosistema está muy débil, pero ha sobrevivido."
 
             info_final = "TEMPORADA FINALIZADA (12 MESES)\n"
-            info_final += "--------------------------------\n"
-            info_final += f"Población final: {int(pob_final):,} peces\n"
-            info_final += f"Estado ecosistema: {estado_eco}\n"
+            info_final += "------------------------------------\n"
+            info_final += f"Escenario:        {self.simulador.perfil_nombre}\n"
+            info_final += f"Población final:  {int(pob_final):,} peces\n"
+            info_final += f"Estado ecosistema:{estado_eco}\n"
             self.lbl_info_mercado.config(text=info_final)
 
             for fila in self.filas_empresas:
                 emp = fila["empresa"]
                 color_cap = "#27ae60" if emp.dinero >= 0 else "#e74c3c"
                 fila["lbl_cap"].config(text=f"{emp.dinero:,.2f} €", fg=color_cap)
-                fila["lbl_max"].config(text="Fin")
+                fila["lbl_max"].config(text="Fin", fg="#7f8c8d")
                 fila["var_barcos"].set("0")
                 fila["entry_barcos"].config(state="disabled")
 
@@ -377,29 +403,32 @@ class AplicacionGUI:
             messagebox.showinfo("Fin del Juego", f"¡El año ha terminado!\n{mensaje_eco}")
             return
 
-        # 3. Turno activo: actualizar datos de mercado y controles de flota
+        # 3. Turno activo
         precio_barco = self.simulador.calcular_precio_barco()
-        precio_pescado = self.simulador.calcular_precio_pescado()
+        precio_pescado_est = self.simulador.calcular_precio_pescado()
         mes_actual = self.simulador.meses[self.simulador.mes_idx]
+        demanda_idx = self.simulador.demanda_pescado[self.simulador.mes_idx]
 
         info = f"MES ACTUAL: {mes_actual.upper()} ({self.simulador.mes_idx + 1}/{len(self.simulador.meses)})\n"
-        info += "------------------------------------\n"
+        info += "---------------------------------------\n"
         info += f"Alquiler Barco:   {precio_barco:,.2f} €\n"
-        info += f"Precio Pescado:   {precio_pescado:,.2f} €/ud\n"
-        info += f"Coste Fijo Mes:   {config.COSTE_FIJO_MENSUAL:,.2f} €\n"
+        info += f"Pescado (est.):   {precio_pescado_est:,.2f} €/ud (dem. x{demanda_idx:.1f})\n"
+        info += f"Coste Fijo:       {config.COSTE_FIJO_OPERATIVO:,.0f} € (amarre: {config.COSTE_FIJO_AMARRE:,.0f} €)\n"
         info += f"Línea Crédito:    {config.LIMITE_CREDITO:,.0f} € ({config.TASA_INTERES_CREDITO * 100:.0f}% int.)\n"
-        info += "\n(La población real del mes\nse revelará tras alquilar)"
+        info += "\n* El precio final del pescado varía\n  según la captura total de este mes."
 
         self.lbl_info_mercado.config(text=info)
 
         for fila in self.filas_empresas:
             emp = fila["empresa"]
-            poder_adquisitivo = emp.dinero + config.LIMITE_CREDITO
-            max_barcos = max(0, int(poder_adquisitivo // precio_barco))
+            max_barcos, es_rescate = self.simulador.obtener_max_barcos(emp, precio_barco)
             color_cap = "#27ae60" if emp.dinero >= 0 else "#e74c3c"
 
             fila["lbl_cap"].config(text=f"{emp.dinero:,.2f} €", fg=color_cap)
-            fila["lbl_max"].config(text=f"Máx: {max_barcos}")
+            if es_rescate:
+                fila["lbl_max"].config(text="Rescate: 0 o 1", fg="#d35400")
+            else:
+                fila["lbl_max"].config(text=f"Máx: {max_barcos}", fg="#7f8c8d")
             fila["var_barcos"].set("0")
 
     def procesar_turno_completo(self):
@@ -409,7 +438,7 @@ class AplicacionGUI:
         precio_barco = self.simulador.calcular_precio_barco()
         decisiones = {}
 
-        # 1. Validación de entradas
+        # 1. Validación de entradas considerando sobrecoste de flota y modo rescate
         for fila in self.filas_empresas:
             emp = fila["empresa"]
             try:
@@ -423,16 +452,24 @@ class AplicacionGUI:
                 )
                 return
 
-            coste = b * precio_barco
-            poder_adquisitivo = emp.dinero + config.LIMITE_CREDITO
-            if coste > poder_adquisitivo:
-                messagebox.showerror(
-                    "Límite de crédito superado",
-                    f"¡{emp.nombre} no puede financiar esa flota!\n"
-                    f"Capital: {emp.dinero:,.2f} €\n"
-                    f"Disponible con crédito: {poder_adquisitivo:,.2f} €\n"
-                    f"Coste flota: {coste:,.2f} €",
-                )
+            max_barcos, es_rescate = self.simulador.obtener_max_barcos(emp, precio_barco)
+            if b > max_barcos:
+                if es_rescate:
+                    messagebox.showerror(
+                        "Modo Rescate Activo",
+                        f"{emp.nombre} ha agotado su crédito y solo puede elegir 0 o 1 barco "
+                        f"artesanal subvencionado (cede el {config.COMISION_BARCO_RESCATE * 100:.0f}% de ingresos).",
+                    )
+                else:
+                    alquiler, sobrecoste, _ = self.simulador.calcular_coste_flota(b, precio_barco)
+                    poder_adquisitivo = emp.dinero + config.LIMITE_CREDITO
+                    messagebox.showerror(
+                        "Límite de crédito superado",
+                        f"¡{emp.nombre} no puede financiar {b} barcos!\n"
+                        f"Disponible con crédito: {poder_adquisitivo:,.2f} €\n"
+                        f"Coste flota (alquiler + sobrecoste): {alquiler + sobrecoste:,.2f} €\n"
+                        f"Máximo permitido este mes: {max_barcos} barcos.",
+                    )
                 return
 
             decisiones[emp.nombre] = b
