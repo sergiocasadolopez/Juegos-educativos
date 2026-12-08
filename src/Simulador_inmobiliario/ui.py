@@ -3,19 +3,39 @@ Capa de presentación e interfaz gráfica de usuario (GUI con Tkinter)
 para el Simulador de Mercado Inmobiliario Avanzado.
 """
 
-from datetime import datetime
 import os
 import tkinter as tk
+from datetime import datetime
 from tkinter import filedialog, messagebox
 
 try:
     from . import config
     from .simulador import GestorPartidas, SimuladorInmobiliario
-    from .graficas import graficar_historial_dinero, graficar_piramide_demografica
+    from .graficas import (
+        crear_figura_historial_dinero,
+        crear_figura_piramide_demografica,
+        graficar_historial_dinero,
+        graficar_piramide_demografica,
+    )
 except ImportError:
     import config
     from simulador import GestorPartidas, SimuladorInmobiliario
-    from graficas import graficar_historial_dinero, graficar_piramide_demografica
+    from graficas import (
+        crear_figura_historial_dinero,
+        crear_figura_piramide_demografica,
+        graficar_historial_dinero,
+        graficar_piramide_demografica,
+    )
+
+
+def _parsear_dimensiones(geometria, defecto):
+    """Convierte una cadena 'ANCHOxALTO' en una tupla (ancho, alto)."""
+    try:
+        parte = geometria.split("+")[0]
+        ancho_str, alto_str = parte.lower().split("x")
+        return int(ancho_str), int(alto_str)
+    except (ValueError, AttributeError):
+        return defecto
 
 
 # =========================================================================
@@ -29,6 +49,7 @@ class AplicacionGUI:
     """
 
     def __init__(self, root):
+        self.entry_minutos = None
         self.entry_nombres = None
         self.lbl_aviso_noticia = None
         self.panel_superior = None
@@ -40,7 +61,6 @@ class AplicacionGUI:
         self.lbl_timer_turno = None
         self.lbl_timer_tiempo = None
         self.lbl_timer_estado = None
-        self.frame_reloj = None
         self.btn_timer_toggle = None
         self.panel_central = None
         self.btn_confirmar = None
@@ -48,14 +68,18 @@ class AplicacionGUI:
         self.panel_inferior = None
         self.txt_log = None
         self.frame_inicio = None
+
         self.root = root
         self.root.title(config.TITULO_APP)
+
+        ancho_obj, alto_obj = _parsear_dimensiones(config.GEOMETRIA_VENTANA, (1480, 960))
+        ancho_min, alto_min = _parsear_dimensiones(config.GEOMETRIA_MINIMA_VENTANA, (1200, 800))
         ancho_pantalla = self.root.winfo_screenwidth()
         alto_pantalla = self.root.winfo_screenheight()
-        ancho = min(1480, max(1240, ancho_pantalla - 60))
-        alto = min(960, max(820, alto_pantalla - 90))
+        ancho = min(ancho_obj, max(ancho_min, ancho_pantalla - 60))
+        alto = min(alto_obj, max(alto_min, alto_pantalla - 90))
         self.root.geometry(f"{ancho}x{alto}+20+15")
-        self.root.minsize(1200, 800)
+        self.root.minsize(ancho_min, alto_min)
         self.root.configure(bg=config.COLOR_FONDO)
 
         self.simulador = None
@@ -64,6 +88,8 @@ class AplicacionGUI:
         self.ventana_rentabilidad = None
         self.ventana_piramide = None
         self.ventana_temporizador = None
+        self.ventanas_figuras_finales = []
+
         self.tiempo_limite_seg = config.TEMPORIZADOR_SEGUNDOS_INICIALES
         self.tiempo_restante_seg = self.tiempo_limite_seg
         self.timer_activo = False
@@ -87,13 +113,20 @@ class AplicacionGUI:
             self.ventana_rentabilidad,
             self.ventana_piramide,
             self.ventana_temporizador,
+            *self.ventanas_figuras_finales,
         ):
             if ventana and ventana.winfo_exists():
                 ventana.destroy()
+
         self.ventana_ipc = None
         self.ventana_rentabilidad = None
         self.ventana_piramide = None
         self.ventana_temporizador = None
+        self.ventanas_figuras_finales = []
+        self.canvas_ipc = None
+        self.canvas_rentabilidad = None
+        self.canvas_piramide = None
+        self.canvas_timer_barra = None
 
     def crear_pantalla_inicio(self):
         """Genera la vista de bienvenida donde se configuran los equipos participantes."""
@@ -145,6 +178,20 @@ class AplicacionGUI:
             messagebox.showerror("Error", "Debes introducir al menos un nombre.")
             return
 
+        vistos = set()
+        duplicados = []
+        for nombre in nombres:
+            clave = nombre.casefold()
+            if clave in vistos:
+                duplicados.append(nombre)
+            vistos.add(clave)
+        if duplicados:
+            messagebox.showerror(
+                "Nombres duplicados",
+                f"No puede haber empresas con el mismo nombre: {', '.join(duplicados)}.",
+            )
+            return
+
         self.simulador = SimuladorInmobiliario(nombres)
         self.filas_empresas = []
         self.tiempo_limite_seg = config.TEMPORIZADOR_SEGUNDOS_INICIALES
@@ -166,6 +213,12 @@ class AplicacionGUI:
             self.tiempo_limite_seg = config.TEMPORIZADOR_SEGUNDOS_INICIALES
             self.reiniciar_temporizador()
             self.crear_pantalla_principal()
+            if self.simulador.historial_log and self.txt_log and self.txt_log.winfo_exists():
+                self.txt_log.config(state="normal")
+                for entrada in self.simulador.historial_log:
+                    self.txt_log.insert(tk.END, entrada + "\n")
+                self.txt_log.see(tk.END)
+                self.txt_log.config(state="disabled")
             self.actualizar_pantalla()
             messagebox.showinfo("Éxito", f"Partida restaurada con éxito.\nGuardada el: {fecha}")
         except Exception as e:
@@ -197,6 +250,60 @@ class AplicacionGUI:
         if self.timer_activo:
             self.timer_after_id = self.root.after(1000, self._temporizador_tick)
 
+    def abrir_ventana_ipc(self):
+        if self.ventana_ipc and self.ventana_ipc.winfo_exists():
+            self.ventana_ipc.deiconify()
+            self.ventana_ipc.lift()
+            return
+        self.ventana_ipc = tk.Toplevel(self.root)
+        self.ventana_ipc.title(config.VENTANA_IPC_TITULO)
+        self.ventana_ipc.geometry(config.VENTANA_IPC_GEOMETRIA)
+        self.ventana_ipc.configure(bg=config.COLOR_FONDO)
+        self.ventana_ipc.protocol("WM_DELETE_WINDOW", self._cerrar_ventana_ipc)
+        self.canvas_ipc = tk.Canvas(
+            self.ventana_ipc,
+            width=config.CANVAS_IPC_ANCHO,
+            height=config.CANVAS_IPC_ALTO,
+            bg="white",
+        )
+        self.canvas_ipc.pack(padx=20, pady=20, fill="both", expand=True)
+        self.canvas_ipc.bind("<Configure>", lambda event: self.dibujar_graficas())
+        self.dibujar_graficas()
+
+    def _cerrar_ventana_ipc(self):
+        if self.ventana_ipc and self.ventana_ipc.winfo_exists():
+            self.ventana_ipc.destroy()
+        self.ventana_ipc = None
+        self.canvas_ipc = None
+
+    def abrir_ventana_rentabilidad(self):
+        if self.ventana_rentabilidad and self.ventana_rentabilidad.winfo_exists():
+            self.ventana_rentabilidad.deiconify()
+            self.ventana_rentabilidad.lift()
+            return
+        self.ventana_rentabilidad = tk.Toplevel(self.root)
+        self.ventana_rentabilidad.title(config.VENTANA_RENTABILIDAD_TITULO)
+        self.ventana_rentabilidad.geometry(config.VENTANA_RENTABILIDAD_GEOMETRIA)
+        self.ventana_rentabilidad.configure(bg=config.COLOR_FONDO)
+        self.ventana_rentabilidad.protocol(
+            "WM_DELETE_WINDOW", self._cerrar_ventana_rentabilidad
+        )
+        self.canvas_rentabilidad = tk.Canvas(
+            self.ventana_rentabilidad,
+            width=config.CANVAS_RENTABILIDAD_ANCHO,
+            height=config.CANVAS_RENTABILIDAD_ALTO,
+            bg="white",
+        )
+        self.canvas_rentabilidad.pack(padx=20, pady=20, fill="both", expand=True)
+        self.canvas_rentabilidad.bind("<Configure>", lambda event: self.dibujar_graficas())
+        self.dibujar_graficas()
+
+    def _cerrar_ventana_rentabilidad(self):
+        if self.ventana_rentabilidad and self.ventana_rentabilidad.winfo_exists():
+            self.ventana_rentabilidad.destroy()
+        self.ventana_rentabilidad = None
+        self.canvas_rentabilidad = None
+
     def abrir_ventana_temporizador(self):
         if self.ventana_temporizador and self.ventana_temporizador.winfo_exists():
             self.ventana_temporizador.deiconify()
@@ -206,39 +313,42 @@ class AplicacionGUI:
         self.ventana_temporizador = tk.Toplevel(self.root)
         self.ventana_temporizador.title(config.VENTANA_TEMPORIZADOR_TITULO)
         self.ventana_temporizador.geometry(config.VENTANA_TEMPORIZADOR_GEOMETRIA)
-        self.ventana_temporizador.configure(bg="#f4f6f9")
+        self.ventana_temporizador.configure(bg=config.COLOR_FONDO)
         self.ventana_temporizador.protocol(
             "WM_DELETE_WINDOW", self._cerrar_ventana_temporizador
         )
 
-        marco = tk.Frame(self.ventana_temporizador, bg="#f4f6f9", padx=22, pady=18)
+        marco = tk.Frame(self.ventana_temporizador, bg=config.COLOR_FONDO, padx=22, pady=18)
         marco.pack(fill="both", expand=True)
         tk.Label(
             marco,
             text="⏱ TIEMPO PARA TOMAR DECISIONES",
             font=("Arial", 15, "bold"),
-            bg="#f4f6f9",
+            bg=config.COLOR_FONDO,
             fg="#2c3e50",
         ).pack(pady=(0, 8))
 
         self.lbl_timer_turno = tk.Label(
-            marco, text="", font=("Arial", 12, "bold"), bg="#f4f6f9", fg="#34495e"
+            marco, text="", font=("Arial", 12, "bold"), bg=config.COLOR_FONDO, fg="#34495e"
         )
         self.lbl_timer_turno.pack(pady=5)
         self.lbl_timer_tiempo = tk.Label(
-            marco, text="", font=("Arial", 40, "bold"), bg="#f4f6f9", fg="#27ae60"
+            marco, text="", font=("Arial", 40, "bold"), bg=config.COLOR_FONDO, fg="#27ae60"
         )
         self.lbl_timer_tiempo.pack(pady=6)
         self.canvas_timer_barra = tk.Canvas(
             marco, height=28, bg="#dfe6e9", highlightthickness=1, highlightbackground="#bdc3c7"
         )
         self.canvas_timer_barra.pack(fill="x", pady=12)
+        self.canvas_timer_barra.bind(
+            "<Configure>", lambda event: self._dibujar_barra_temporizador()
+        )
         self.lbl_timer_estado = tk.Label(
-            marco, text="Temporizador detenido", font=("Arial", 11), bg="#f4f6f9"
+            marco, text="Temporizador detenido", font=("Arial", 11), bg=config.COLOR_FONDO
         )
         self.lbl_timer_estado.pack(pady=5)
 
-        marco_botones = tk.Frame(marco, bg="#f4f6f9")
+        marco_botones = tk.Frame(marco, bg=config.COLOR_FONDO)
         marco_botones.pack(pady=8)
         self.btn_timer_toggle = tk.Button(
             marco_botones,
@@ -260,25 +370,27 @@ class AplicacionGUI:
             marco_botones, text="-30 s", width=8, command=lambda: self.ajustar_tiempo(-30)
         ).pack(side="left", padx=5)
 
-        opciones = tk.Frame(marco, bg="#f4f6f9")
+        opciones = tk.Frame(marco, bg=config.COLOR_FONDO)
         opciones.pack(fill="x", pady=(8, 0))
         tk.Checkbutton(
             opciones,
             text="Iniciar automáticamente en cada turno",
             variable=self.var_auto_iniciar_turno,
-            bg="#f4f6f9",
+            bg=config.COLOR_FONDO,
         ).pack(anchor="w")
         tk.Checkbutton(
             opciones,
             text="Bloquear las decisiones al terminar el tiempo",
             variable=self.var_bloquear_al_acabar,
-            bg="#f4f6f9",
+            bg=config.COLOR_FONDO,
             command=self._sincronizar_bloqueo_casillas,
         ).pack(anchor="w")
 
-        personalizar = tk.Frame(marco, bg="#f4f6f9")
+        personalizar = tk.Frame(marco, bg=config.COLOR_FONDO)
         personalizar.pack(pady=12)
-        tk.Label(personalizar, text="Duración (minutos):", bg="#f4f6f9").pack(side="left", padx=4)
+        tk.Label(personalizar, text="Duración (minutos):", bg=config.COLOR_FONDO).pack(
+            side="left", padx=4
+        )
         self.entry_minutos = tk.Entry(personalizar, width=6, justify="center")
         self.entry_minutos.insert(0, str(max(1, self.tiempo_limite_seg // 60)))
         self.entry_minutos.pack(side="left", padx=4)
@@ -291,6 +403,7 @@ class AplicacionGUI:
         if self.ventana_temporizador and self.ventana_temporizador.winfo_exists():
             self.ventana_temporizador.destroy()
         self.ventana_temporizador = None
+        self.canvas_timer_barra = None
 
     def alternar_temporizador(self):
         if self.timer_activo:
@@ -342,6 +455,23 @@ class AplicacionGUI:
         self._actualizar_vista_temporizador()
         self._sincronizar_bloqueo_casillas()
 
+    def _dibujar_barra_temporizador(self):
+        if not self.canvas_timer_barra or not self.canvas_timer_barra.winfo_exists():
+            return
+        canvas = self.canvas_timer_barra
+        canvas.delete("all")
+        ancho = max(2, canvas.winfo_width())
+        alto = max(2, canvas.winfo_height())
+        ratio = self.tiempo_restante_seg / max(1, self.tiempo_limite_seg)
+        canvas.create_rectangle(
+            0,
+            0,
+            ancho * ratio,
+            alto,
+            fill="#27ae60" if ratio > 0.25 else "#e74c3c",
+            outline="",
+        )
+
     def _actualizar_vista_temporizador(self):
         if not self.ventana_temporizador or not self.ventana_temporizador.winfo_exists():
             return
@@ -357,8 +487,12 @@ class AplicacionGUI:
                 f"{min(self.simulador.turno_actual + 1, config.MAX_TURNOS)}/{config.MAX_TURNOS}"
             )
         if self.lbl_timer_estado and self.lbl_timer_estado.winfo_exists():
-            estado = "¡TIEMPO AGOTADO!" if self.timer_agotado else (
-                "Temporizador en marcha" if self.timer_activo else "Temporizador detenido"
+            estado = (
+                "¡TIEMPO AGOTADO!"
+                if self.timer_agotado
+                else (
+                    "Temporizador en marcha" if self.timer_activo else "Temporizador detenido"
+                )
             )
             self.lbl_timer_estado.config(text=estado)
         if self.btn_timer_toggle and self.btn_timer_toggle.winfo_exists():
@@ -366,13 +500,7 @@ class AplicacionGUI:
                 text="⏸ Pausar" if self.timer_activo else "▶ Iniciar",
                 bg="#e67e22" if self.timer_activo else "#27ae60",
             )
-        if self.canvas_timer_barra and self.canvas_timer_barra.winfo_exists():
-            canvas = self.canvas_timer_barra
-            canvas.delete("all")
-            ancho = max(2, canvas.winfo_width())
-            alto = max(2, canvas.winfo_height())
-            ratio = self.tiempo_restante_seg / max(1, self.tiempo_limite_seg)
-            canvas.create_rectangle(0, 0, ancho * ratio, alto, fill="#27ae60" if ratio > .25 else "#e74c3c", outline="")
+        self._dibujar_barra_temporizador()
 
     def _sincronizar_bloqueo_casillas(self):
         bloqueado = self.timer_agotado and self.var_bloquear_al_acabar.get()
@@ -380,7 +508,8 @@ class AplicacionGUI:
             if fila["empresa"].quebrada:
                 continue
             for entry in fila["entries"]:
-                entry.config(state="disabled" if bloqueado else "normal")
+                if entry.winfo_exists():
+                    entry.config(state="disabled" if bloqueado else "normal")
         if self.btn_confirmar and self.btn_confirmar.winfo_exists():
             self.btn_confirmar.config(state="disabled" if bloqueado else "normal")
 
@@ -409,20 +538,19 @@ class AplicacionGUI:
         if self.ventana_piramide and self.ventana_piramide.winfo_exists():
             self.ventana_piramide.destroy()
         self.ventana_piramide = None
+        self.canvas_piramide = None
 
     def abrir_todas_ventanas(self):
-        self.abrir_ventana_temporizador()
+        """Reabre o trae al frente todas las ventanas auxiliares."""
+        self.abrir_ventana_ipc()
+        self.abrir_ventana_rentabilidad()
         self.abrir_ventana_piramide()
-        for ventana in (self.ventana_ipc, self.ventana_rentabilidad):
-            if ventana and ventana.winfo_exists():
-                ventana.deiconify()
-                ventana.lift()
+        self.abrir_ventana_temporizador()
 
     def crear_pantalla_principal(self):
         """Estructura el layout principal del juego: estadísticas, controles y log."""
         self.limpiar_ventana()
 
-        # Banner de Noticia/Evento de Turno
         self.lbl_aviso_noticia = tk.Label(
             self.root,
             text="",
@@ -436,7 +564,6 @@ class AplicacionGUI:
         )
         self.lbl_aviso_noticia.pack(fill="x", padx=10, pady=(10, 0))
 
-        # Panel Superior: Datos macro (los gráficos se muestran en ventanas independientes)
         self.panel_superior = tk.Frame(
             self.root,
             bg=config.COLOR_PANEL_SUPERIOR,
@@ -454,34 +581,9 @@ class AplicacionGUI:
         )
         self.lbl_info_mercado.pack(side="left", fill="x", expand=True, padx=20, pady=10)
 
-        # Crear ventana independiente para el gráfico del IPC
-        self.ventana_ipc = tk.Toplevel(self.root)
-        self.ventana_ipc.title(config.VENTANA_IPC_TITULO)
-        self.ventana_ipc.geometry(config.VENTANA_IPC_GEOMETRIA)
-        self.ventana_ipc.configure(bg=config.COLOR_FONDO)
-        self.canvas_ipc = tk.Canvas(
-            self.ventana_ipc,
-            width=config.CANVAS_IPC_ANCHO,
-            height=config.CANVAS_IPC_ALTO,
-            bg="white",
-        )
-        self.canvas_ipc.pack(padx=20, pady=20, fill="both", expand=True)
-        self.canvas_ipc.bind("<Configure>", lambda event: self.dibujar_graficas())
-
-        # Crear ventana independiente para el gráfico de Rentabilidad
-        self.ventana_rentabilidad = tk.Toplevel(self.root)
-        self.ventana_rentabilidad.title(config.VENTANA_RENTABILIDAD_TITULO)
-        self.ventana_rentabilidad.geometry(config.VENTANA_RENTABILIDAD_GEOMETRIA)
-        self.ventana_rentabilidad.configure(bg=config.COLOR_FONDO)
-        self.canvas_rentabilidad = tk.Canvas(
-            self.ventana_rentabilidad,
-            width=config.CANVAS_RENTABILIDAD_ANCHO,
-            height=config.CANVAS_RENTABILIDAD_ALTO,
-            bg="white",
-        )
-        self.canvas_rentabilidad.pack(padx=20, pady=20, fill="both", expand=True)
-        self.canvas_rentabilidad.bind("<Configure>", lambda event: self.dibujar_graficas())
-
+        # Ventanas auxiliares independientes (todas recuperables si se cierran)
+        self.abrir_ventana_ipc()
+        self.abrir_ventana_rentabilidad()
         self.abrir_ventana_piramide()
         self.abrir_ventana_temporizador()
 
@@ -497,7 +599,7 @@ class AplicacionGUI:
         self.panel_central.pack(fill="x", padx=10, pady=5)
 
         cabeceras = [
-            ("Empresa, Stock y Préstamos", 25),
+            ("Empresa y Stock", 28),
             ("Capital Disponible", 20),
             ("Nuevas Baja", 15),
             ("Nuevas Media", 15),
@@ -512,12 +614,11 @@ class AplicacionGUI:
                 width=ancho,
             ).grid(row=0, column=col_idx, pady=5)
 
-        # Generación dinámica de inputs por cada constructora en la partida
         for i, emp in enumerate(self.simulador.empresas):
             fila_gui = i + 1
             lbl_nombre = tk.Label(
                 self.panel_central,
-                text=f"{emp.nombre}",
+                text=f"🏢 {emp.nombre}",
                 font=("Arial", 9, "bold"),
                 fg=emp.color,
                 bg=config.COLOR_PANEL_CENTRAL,
@@ -565,7 +666,7 @@ class AplicacionGUI:
 
         self.btn_confirmar = tk.Button(
             frame_acciones_sim,
-            text="ሗ RESOLVER MERCADO (AVANZAR 5 AÑOS) ሗ",
+            text="▶ RESOLVER MERCADO (AVANZAR 5 AÑOS)",
             bg="#e74c3c",
             fg="white",
             font=("Arial", 11, "bold"),
@@ -600,7 +701,7 @@ class AplicacionGUI:
 
         self.btn_guardar = tk.Button(
             frame_acciones_sim,
-            text="ሐ Guardar Partida",
+            text="💾 Guardar Partida",
             bg="#34495e",
             fg="white",
             font=("Arial", 10, "bold"),
@@ -637,136 +738,236 @@ class AplicacionGUI:
             messagebox.showerror("Error", f"No se pudo guardar la partida:\n{str(e)}")
 
     def dibujar_graficas(self):
-        """Renderiza gráficas vectoriales personalizadas directamente en los Canvas de las ventanas independientes."""
+        """Renderiza gráficas vectoriales en los Canvas de las ventanas independientes."""
         if not self.simulador:
             return
-        if self.ventana_ipc and self.ventana_ipc.winfo_exists():
-            self.canvas_ipc.delete("all")
-            ancho_canvas = max(220, self.canvas_ipc.winfo_width())
-            alto_canvas = max(180, self.canvas_ipc.winfo_height())
-            self.canvas_ipc.create_text(
+
+        # 1) Gráfica de evolución del IPC
+        if (
+                self.ventana_ipc
+                and self.ventana_ipc.winfo_exists()
+                and self.canvas_ipc
+                and self.canvas_ipc.winfo_exists()
+        ):
+            canvas = self.canvas_ipc
+            canvas.delete("all")
+            ancho_canvas = max(260, canvas.winfo_width())
+            alto_canvas = max(200, canvas.winfo_height())
+            canvas.create_text(
                 ancho_canvas / 2,
                 18,
                 text="Evolución del IPC",
                 font=("Arial", 13, "bold"),
+                fill="#2c3e50",
             )
+
             hist_ipc = self.simulador.historial_ipc
-            min_ipc = min(90, min(hist_ipc) - 5)
-            max_ipc = max(hist_ipc) + 5
-            m_izq, m_der, m_sup, m_inf = 58, ancho_canvas - 22, 42, alto_canvas - 48
-            for i in range(5):
-                valor = max_ipc - (max_ipc - min_ipc) * i / 4
-                y = m_sup + (m_inf - m_sup) * i / 4
-                self.canvas_ipc.create_line(m_izq, y, m_der, y, fill="#dfe6e9", dash=(3, 3))
-                self.canvas_ipc.create_text(m_izq - 6, y, text=f"{valor:.0f}", anchor="e", font=("Arial", 8))
-            puntos = []
-            for i, valor in enumerate(hist_ipc):
-                x = m_izq + i * (m_der - m_izq) / max(1, len(hist_ipc) - 1)
-                y = m_inf - (valor - min_ipc) * (m_inf - m_sup) / max(1, max_ipc - min_ipc)
-                puntos.append((x, y))
-            for i in range(len(puntos) - 1):
-                self.canvas_ipc.create_line(*puntos[i], *puntos[i + 1], fill="#2980b9", width=3)
-            for x, y in puntos:
-                self.canvas_ipc.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#2980b9", outline="white")
-            if puntos:
-                self.canvas_ipc.create_text(m_der, m_inf + 20, text=str(self.simulador.historial_anios[-1]), font=("Arial", 8))
+            hist_anios = self.simulador.historial_anios
+            min_ipc = min(90.0, min(hist_ipc) - 5.0)
+            max_ipc = max(110.0, max(hist_ipc) + 5.0)
+            rango_ipc = max(1.0, max_ipc - min_ipc)
 
-        if self.ventana_rentabilidad and self.ventana_rentabilidad.winfo_exists():
-            # Renderizado de la gráfica de análisis de rentabilidad para cada constructora
-            self.canvas_rentabilidad.delete("all")
-            todas_rentabilidades = [
-                r for emp in self.simulador.empresas for r in emp.historial_rentabilidad
-            ]
-            if not todas_rentabilidades:
-                todas_rentabilidades = [0]
-            max_r = max(20.0, max(todas_rentabilidades))
-            min_r = min(-20.0, min(todas_rentabilidades))
-            rango = max_r - min_r
+            m_izq, m_der, m_sup, m_inf = 58, ancho_canvas - 26, 46, alto_canvas - 50
+            w_plot = max(1, m_der - m_izq)
+            h_plot = max(1, m_inf - m_sup)
 
-            ancho_canvas = max(300, self.canvas_rentabilidad.winfo_width())
-            alto_canvas = max(200, self.canvas_rentabilidad.winfo_height())
-            m_izq = 58
-            m_sup = 42
-            m_inf = alto_canvas - 48
-            w_r = ancho_canvas - m_izq - 24
-            h_r = m_inf - m_sup
-
-            self.canvas_rentabilidad.create_text(
-                260,
-                12,
-                text="Análisis de Rentabilidad Neta",
-                font=("Arial", 11, "bold"),
-            )
-            self.canvas_rentabilidad.create_text(
+            canvas.create_text(
                 m_izq,
                 m_sup - 12,
-                text="Rentabilidad (%)",
-                font=("Arial", 9, "italic"),
+                text="Índice (base 100)",
+                font=("Arial", 8, "italic"),
                 anchor="w",
                 fill="#7f8c8d",
             )
-            self.canvas_rentabilidad.create_text(
-                m_izq + w_r / 2,
-                m_inf + 30,
-                text="Línea de Tiempo (Años)",
-                font=("Arial", 9, "italic"),
+            canvas.create_text(
+                m_izq + w_plot / 2,
+                alto_canvas - 12,
+                text="Año",
+                font=("Arial", 8, "italic"),
                 fill="#7f8c8d",
             )
 
-            self.canvas_rentabilidad.create_line(m_izq, m_sup, m_izq, m_inf, fill="black", width=2)
-            self.canvas_rentabilidad.create_line(
-                m_izq, m_inf, m_izq + w_r, m_inf, fill="black", width=2
+            canvas.create_line(m_izq, m_sup, m_izq, m_inf, fill="#2c3e50", width=2)
+            canvas.create_line(m_izq, m_inf, m_der, m_inf, fill="#2c3e50", width=2)
+
+            for i in range(5):
+                valor = max_ipc - rango_ipc * i / 4
+                y = m_sup + h_plot * i / 4
+                canvas.create_line(m_izq, y, m_der, y, fill="#dfe6e9", dash=(3, 3))
+                canvas.create_line(m_izq - 4, y, m_izq, y, fill="#2c3e50")
+                canvas.create_text(
+                    m_izq - 8, y, text=f"{valor:.0f}", anchor="e", font=("Arial", 8)
+                )
+
+            n_puntos = len(hist_ipc)
+            paso_etiqueta = max(1, int(n_puntos / max(2, w_plot // 55)))
+            puntos = []
+            for i, valor in enumerate(hist_ipc):
+                x = m_izq if n_puntos == 1 else m_izq + i * w_plot / (n_puntos - 1)
+                y = m_inf - (valor - min_ipc) * h_plot / rango_ipc
+                puntos.append((x, y))
+                if i % paso_etiqueta == 0 or i == n_puntos - 1:
+                    canvas.create_line(x, m_inf, x, m_inf + 4, fill="#2c3e50")
+                    anio_lbl = (
+                        hist_anios[i]
+                        if i < len(hist_anios)
+                        else config.ANIO_INICIAL + i * config.PASO_ANIOS
+                    )
+                    canvas.create_text(x, m_inf + 15, text=str(anio_lbl), font=("Arial", 8))
+
+            for i in range(len(puntos) - 1):
+                canvas.create_line(*puntos[i], *puntos[i + 1], fill="#2980b9", width=3)
+            for x, y in puntos:
+                canvas.create_oval(
+                    x - 3.5, y - 3.5, x + 3.5, y + 3.5, fill="#2980b9", outline="white"
+                )
+
+        # 2) Gráfica de análisis de rentabilidad neta
+        if (
+                self.ventana_rentabilidad
+                and self.ventana_rentabilidad.winfo_exists()
+                and self.canvas_rentabilidad
+                and self.canvas_rentabilidad.winfo_exists()
+        ):
+            canvas = self.canvas_rentabilidad
+            canvas.delete("all")
+            todas_rentabilidades = [
+                r for emp in self.simulador.empresas for r in emp.historial_rentabilidad
+                                   ] or [0.0]
+            max_r = max(20.0, max(todas_rentabilidades))
+            min_r = min(-20.0, min(todas_rentabilidades))
+            rango = max(1.0, max_r - min_r)
+
+            ancho_canvas = max(320, canvas.winfo_width())
+            alto_canvas = max(220, canvas.winfo_height())
+
+            canvas.create_text(
+                ancho_canvas / 2,
+                16,
+                text="Análisis de Rentabilidad Neta",
+                font=("Arial", 12, "bold"),
+                fill="#2c3e50",
             )
+
+            # Leyenda dinámica de colores por empresa
+            m_izq = 58
+            x_ley = m_izq
+            y_ley = 36
+            for emp in self.simulador.empresas:
+                etiqueta = f"{emp.nombre} (X)" if emp.quebrada else emp.nombre
+                ancho_item = max(85, len(etiqueta) * 7 + 26)
+                if x_ley + ancho_item > ancho_canvas - 20 and x_ley > m_izq:
+                    x_ley = m_izq
+                    y_ley += 16
+                canvas.create_rectangle(
+                    x_ley, y_ley - 5, x_ley + 10, y_ley + 5, fill=emp.color, outline=""
+                )
+                canvas.create_text(
+                    x_ley + 15,
+                    y_ley,
+                    text=etiqueta,
+                    anchor="w",
+                    font=("Arial", 8, "bold"),
+                    fill="#7f8c8d" if emp.quebrada else "#2c3e50",
+                )
+                x_ley += ancho_item
+
+            m_sup = y_ley + 24
+            m_inf = alto_canvas - 50
+            w_r = max(1, ancho_canvas - m_izq - 26)
+            h_r = max(1, m_inf - m_sup)
+
+            canvas.create_text(
+                m_izq,
+                m_sup - 10,
+                text="Rentabilidad (%)",
+                font=("Arial", 8, "italic"),
+                anchor="w",
+                fill="#7f8c8d",
+            )
+            canvas.create_text(
+                m_izq + w_r / 2,
+                alto_canvas - 12,
+                text="Línea de Tiempo (Años)",
+                font=("Arial", 8, "italic"),
+                fill="#7f8c8d",
+            )
+
+            canvas.create_line(m_izq, m_sup, m_izq, m_inf, fill="#2c3e50", width=2)
+            canvas.create_line(m_izq, m_inf, m_izq + w_r, m_inf, fill="#2c3e50", width=2)
 
             num_marcas = 4
             for i in range(num_marcas + 1):
                 val = max_r - (i * (rango / num_marcas))
                 y_pos = m_sup + (i * (h_r / num_marcas))
-                self.canvas_rentabilidad.create_line(m_izq - 5, y_pos, m_izq, y_pos, fill="black")
-                self.canvas_rentabilidad.create_text(
+                canvas.create_line(m_izq - 5, y_pos, m_izq, y_pos, fill="#2c3e50")
+                canvas.create_text(
                     m_izq - 8, y_pos, text=f"{val:.0f}%", font=("Arial", 8), anchor="e"
                 )
-                self.canvas_rentabilidad.create_line(
-                    m_izq, y_pos, m_izq + w_r, y_pos, fill="#bdc3c7", dash=(2, 2)
+                canvas.create_line(
+                    m_izq, y_pos, m_izq + w_r, y_pos, fill="#dfe6e9", dash=(2, 2)
                 )
 
             y_cero = m_sup + h_r - ((0 - min_r) / rango) * h_r
             if m_sup <= y_cero <= m_inf:
-                self.canvas_rentabilidad.create_line(
+                canvas.create_line(
                     m_izq, y_cero, m_izq + w_r, y_cero, fill="#2c3e50", dash=(4, 4), width=2
                 )
 
-            num_puntos = len(self.simulador.empresas[0].historial_rentabilidad)
-            for i in range(num_puntos):
-                anio = config.ANIO_INICIAL + (i * config.PASO_ANIOS)
-                x_pos = m_izq + i * (w_r / max(1, num_puntos - 1))
-                self.canvas_rentabilidad.create_line(x_pos, m_inf, x_pos, m_inf + 5, fill="black")
-                y_text = m_inf + 12 if i % 2 == 0 else m_inf + 24
-                self.canvas_rentabilidad.create_text(x_pos, y_text, text=str(anio), font=("Arial", 8))
+            # Eje X basado siempre en el histórico global de años, nunca en empresas[0]
+            hist_anios = self.simulador.historial_anios
+            num_puntos_global = max(
+                1,
+                len(hist_anios),
+                max(len(emp.historial_rentabilidad) for emp in self.simulador.empresas),
+            )
+            paso_etiqueta = max(1, int(num_puntos_global / max(2, w_r // 55)))
+            for i in range(num_puntos_global):
+                anio = (
+                    hist_anios[i]
+                    if i < len(hist_anios)
+                    else config.ANIO_INICIAL + (i * config.PASO_ANIOS)
+                )
+                x_pos = (
+                    m_izq
+                    if num_puntos_global == 1
+                    else m_izq + i * (w_r / (num_puntos_global - 1))
+                )
+                if i % paso_etiqueta == 0 or i == num_puntos_global - 1:
+                    canvas.create_line(x_pos, m_inf, x_pos, m_inf + 5, fill="#2c3e50")
+                    canvas.create_text(x_pos, m_inf + 15, text=str(anio), font=("Arial", 8))
 
             for emp in self.simulador.empresas:
                 puntos = []
                 for i, r in enumerate(emp.historial_rentabilidad):
-                    x = m_izq + i * (w_r / max(1, len(emp.historial_rentabilidad) - 1))
+                    x = (
+                        m_izq
+                        if num_puntos_global == 1
+                        else m_izq + i * (w_r / (num_puntos_global - 1))
+                    )
                     y = m_sup + h_r - ((r - min_r) / rango) * h_r
                     puntos.append((x, y))
 
-                if len(puntos) > 1:
-                    for i in range(len(puntos) - 1):
-                        self.canvas_rentabilidad.create_line(
-                            puntos[i][0],
-                            puntos[i][1],
-                            puntos[i + 1][0],
-                            puntos[i + 1][1],
-                            fill=emp.color,
-                            width=2,
+                for i in range(len(puntos) - 1):
+                    canvas.create_line(
+                        puntos[i][0],
+                        puntos[i][1],
+                        puntos[i + 1][0],
+                        puntos[i + 1][1],
+                        fill=emp.color,
+                        width=2,
+                    )
+                for idx_p, (px, py) in enumerate(puntos):
+                    if emp.quebrada and idx_p == len(puntos) - 1:
+                        canvas.create_line(
+                            px - 5, py - 5, px + 5, py + 5, fill=emp.color, width=2.5
                         )
-                        self.canvas_rentabilidad.create_oval(
-                            puntos[i + 1][0] - 3,
-                            puntos[i + 1][1] - 3,
-                            puntos[i + 1][0] + 3,
-                            puntos[i + 1][1] + 3,
-                            fill=emp.color,
+                        canvas.create_line(
+                            px - 5, py + 5, px + 5, py - 5, fill=emp.color, width=2.5
+                        )
+                    elif idx_p > 0 or len(puntos) == 1:
+                        canvas.create_oval(
+                            px - 3, py - 3, px + 3, py + 3, fill=emp.color, outline="white"
                         )
 
         if self.ventana_piramide and self.ventana_piramide.winfo_exists():
@@ -780,15 +981,14 @@ class AplicacionGUI:
 
         canvas = self.canvas_piramide
         canvas.delete("all")
-        ancho = max(300, canvas.winfo_width())
+        ancho = max(320, canvas.winfo_width())
         alto = max(300, canvas.winfo_height())
         cohortes = self.simulador.cohortes
         total = int(sum(cohortes))
         margen_izq, margen_der = 86, 24
-        margen_sup, margen_inf = 76, alto - 42
+        margen_sup, margen_inf = 80, alto - 42
         centro_x = margen_izq + (ancho - margen_izq - margen_der) / 2
         medio_ancho = (ancho - margen_izq - margen_der) / 2
-        alto_franja = (margen_inf - margen_sup) / len(cohortes)
         escala_max = max(500.0, max(cohortes) / 2)
         escala_max = ((int(escala_max * 1.1 / 500) + 1) * 500)
 
@@ -800,40 +1000,75 @@ class AplicacionGUI:
             font=("Arial", 13, "bold"),
             fill="#2c3e50",
         )
-        canvas.create_rectangle(margen_izq, 38, margen_izq + 12, 50, fill="#2980b9", outline="")
-        canvas.create_text(margen_izq + 18, 44, text="Hombres", anchor="w", font=("Arial", 9))
-        canvas.create_rectangle(margen_izq + 100, 38, margen_izq + 112, 50, fill="#16a085", outline="")
-        canvas.create_text(margen_izq + 118, 44, text="Mujeres", anchor="w", font=("Arial", 9))
-        canvas.create_rectangle(margen_izq + 205, 38, margen_izq + 217, 50, fill="#d4efdf", outline="")
-        canvas.create_text(margen_izq + 223, 44, text="25-29: emancipación", anchor="w", font=("Arial", 9, "bold"), fill="#1e8449")
-        canvas.create_rectangle(margen_izq + 420, 38, margen_izq + 432, 50, fill="#fadbd8", outline="")
-        canvas.create_text(margen_izq + 438, 44, text="70-85+: viviendas liberadas", anchor="w", font=("Arial", 9, "bold"), fill="#c0392b")
+
+        # Leyenda adaptable en 1 o 2 filas según ancho disponible
+        items_leyenda = [
+            ("#2980b9", "Hombres", "#2c3e50", ("Arial", 9)),
+            ("#16a085", "Mujeres", "#2c3e50", ("Arial", 9)),
+            ("#d4efdf", "25-29: emancipación", "#1e8449", ("Arial", 9, "bold")),
+            ("#fadbd8", "70-85+: viviendas liberadas", "#c0392b", ("Arial", 9, "bold")),
+        ]
+        x_ley, y_ley = margen_izq, 44
+        for color_caja, texto, color_txt, fuente in items_leyenda:
+            ancho_item = len(texto) * 7 + 28
+            if x_ley + ancho_item > ancho - margen_der and x_ley > margen_izq:
+                x_ley = margen_izq
+                y_ley += 18
+            canvas.create_rectangle(x_ley, y_ley - 6, x_ley + 12, y_ley + 6, fill=color_caja, outline="")
+            canvas.create_text(x_ley + 17, y_ley, text=texto, anchor="w", font=fuente, fill=color_txt)
+            x_ley += ancho_item
+
+        margen_sup = max(margen_sup, y_ley + 18)
+        alto_franja = (margen_inf - margen_sup) / len(cohortes)
 
         for marca in (-escala_max, -escala_max / 2, 0, escala_max / 2, escala_max):
             x = centro_x + (marca / escala_max) * medio_ancho
             canvas.create_line(x, margen_sup, x, margen_inf, fill="#dfe6e9", dash=(3, 3))
             canvas.create_text(x, margen_inf + 16, text=f"{int(abs(marca)):,}", font=("Arial", 8))
+
         canvas.create_rectangle(
-            margen_izq, margen_inf - 6 * alto_franja,
-            ancho - margen_der, margen_inf - 5 * alto_franja,
-            fill="#e8f8f5", outline="",
+            margen_izq,
+            margen_inf - 6 * alto_franja,
+            ancho - margen_der,
+            margen_inf - 5 * alto_franja,
+            fill="#e8f8f5",
+            outline="",
         )
         canvas.create_rectangle(
-            margen_izq, margen_inf - 18 * alto_franja,
-            ancho - margen_der, margen_inf - 14 * alto_franja,
-            fill="#fdedec", outline="",
+            margen_izq,
+            margen_inf - 18 * alto_franja,
+            ancho - margen_der,
+            margen_inf - 14 * alto_franja,
+            fill="#fdedec",
+            outline="",
         )
         canvas.create_line(centro_x, margen_sup, centro_x, margen_inf, fill="#2c3e50", width=2)
 
+        etiquetas = self.simulador.etiquetas_cohortes()
         for indice, poblacion in enumerate(cohortes):
             y = margen_inf - (indice + 0.5) * alto_franja
             mitad_barra = (poblacion / 2 / escala_max) * medio_ancho
-            canvas.create_rectangle(centro_x - mitad_barra, y - alto_franja * .38, centro_x, y + alto_franja * .38, fill="#2980b9", outline="#1b4f72")
-            canvas.create_rectangle(centro_x, y - alto_franja * .38, centro_x + mitad_barra, y + alto_franja * .38, fill="#16a085", outline="#0e6251")
-            etiqueta = self.simulador.etiquetas_cohortes()[indice]
+            canvas.create_rectangle(
+                centro_x - mitad_barra,
+                y - alto_franja * 0.38,
+                centro_x,
+                y + alto_franja * 0.38,
+                fill="#2980b9",
+                outline="#1b4f72",
+            )
+            canvas.create_rectangle(
+                centro_x,
+                y - alto_franja * 0.38,
+                centro_x + mitad_barra,
+                y + alto_franja * 0.38,
+                fill="#16a085",
+                outline="#0e6251",
+            )
             color = "#1e8449" if indice == 5 else "#c0392b" if indice >= 14 else "#2c3e50"
             fuente = ("Arial", 9, "bold") if indice == 5 or indice >= 14 else ("Arial", 9)
-            canvas.create_text(margen_izq - 8, y, text=etiqueta, anchor="e", font=fuente, fill=color)
+            canvas.create_text(
+                margen_izq - 8, y, text=etiquetas[indice], anchor="e", font=fuente, fill=color
+            )
 
     def actualizar_pantalla(self):
         """Refresca los datos informativos y de balances del turno."""
@@ -865,18 +1100,16 @@ class AplicacionGUI:
         info += (
             f"Costes base/unidad: Baja {self.simulador.costes_actuales['Baja']:,.0f}€ | "
             f"Media {self.simulador.costes_actuales['Media']:,.0f}€ | "
-            f"Alta {self.simulador.costes_actuales['Alta']:,.0f}€\n"
+            f"Alta {self.simulador.costes_actuales['Alta']:,.0f}€"
         )
 
         self.lbl_info_mercado.config(text=info)
         self.dibujar_graficas()
 
-        # Evento actual del mercado en el banner superior a lo ancho
         self.lbl_aviso_noticia.config(
             text=f"📰 NOTICIA DEL TURNO: {self.simulador.evento_anunciado[0].upper()}"
         )
 
-        # Actualización de la lista de inputs de cada constructora activa
         for fila in self.filas_empresas:
             emp = fila["empresa"]
             if emp.quebrada:
@@ -892,12 +1125,21 @@ class AplicacionGUI:
                     ent.config(state="disabled")
             else:
                 sub_text = (
-                    f"᎒ {emp.nombre}\nStock: {emp.stock_b}B | {emp.stock_m}M | {emp.stock_a}A"
+                    f"🏢 {emp.nombre}\nStock: {emp.stock_b}B | {emp.stock_m}M | {emp.stock_a}A"
                 )
+                if emp.turnos_negativo > 0:
+                    sub_text += (
+                        f"\n⚠️ Capital negativo "
+                        f"({emp.turnos_negativo}/{config.TURNOS_NEGATIVO_QUIEBRA})"
+                    )
                 if emp.prestamo_pendiente > 0:
-                    sub_text += f"\n⚠️ Préstamo: {emp.prestamo_pendiente:,.0f}€"
-                fila["lbl_nombre"].config(text=sub_text)
-                fila["lbl_cap"].config(text=f"{emp.dinero:,.0f} €")
+                    sub_text += f"\n💳 Préstamo pendiente: {emp.prestamo_pendiente:,.0f}€"
+
+                fila["lbl_nombre"].config(text=sub_text, fg=emp.color)
+                fila["lbl_cap"].config(
+                    text=f"{emp.dinero:,.0f} €",
+                    fg="#c0392b" if emp.dinero < 0 else "#27ae60",
+                )
                 fila["var_b"].set("0")
                 fila["var_m"].set("0")
                 fila["var_a"].set("0")
@@ -905,7 +1147,7 @@ class AplicacionGUI:
         self._actualizar_vista_temporizador()
 
     def procesar_turno_completo(self):
-        """Procesa las decisiones financieras de construcción y ejecuta la lógica económica del turno."""
+        """Valida y procesa las decisiones de construcción y ejecuta la lógica económica del turno."""
         decisiones = []
         for fila in self.filas_empresas:
             emp = fila["empresa"]
@@ -921,6 +1163,12 @@ class AplicacionGUI:
                 messagebox.showwarning("Error", f"Valores inválidos en {emp.nombre}.")
                 return
 
+            try:
+                self.simulador.validar_decision_construccion(emp, b, m, a)
+            except ValueError as err:
+                messagebox.showwarning("Límite de crédito excedido", str(err))
+                return
+
             decisiones.append((emp, b, m, a))
 
         self.timer_activo = False
@@ -928,7 +1176,6 @@ class AplicacionGUI:
         for emp, b, m, a in decisiones:
             self.simulador.aplicar_decision_construccion(emp, b, m, a)
 
-        # Invoca el resolvedor de mercado e imprime el reporte en la consola integrada
         log = self.simulador.resolver_mercado()
         self.txt_log.config(state="normal")
         self.txt_log.insert(tk.END, log + "\n")
@@ -942,10 +1189,51 @@ class AplicacionGUI:
         ):
             self.reiniciar_temporizador_nuevo_turno()
 
+    def _mostrar_figura_matplotlib(self, titulo, figura):
+        """Muestra una figura de Matplotlib en una ventana Tkinter sin bloquear el bucle GUI."""
+        try:
+            from matplotlib.backends.backend_tkagg import (
+                FigureCanvasTkAgg,
+                NavigationToolbar2Tk,
+            )
+
+            ventana = tk.Toplevel(self.root)
+            ventana.title(titulo)
+            ventana.geometry("1080x700")
+            ventana.configure(bg="white")
+            self.ventanas_figuras_finales.append(ventana)
+
+            canvas = FigureCanvasTkAgg(figura, master=ventana)
+            canvas.draw()
+            toolbar = NavigationToolbar2Tk(canvas, ventana)
+            toolbar.update()
+            canvas.get_tk_widget().pack(fill="both", expand=True)
+        except Exception as err:
+            messagebox.showerror("Error gráfico", f"No se pudo mostrar la gráfica:\n{err}")
+
     def mostrar_pantalla_final(self):
         """Guarda las gráficas y presenta el ranking final de la simulación."""
         self.timer_activo = False
         self._cancelar_loop_temporizador()
+        self._cerrar_ventana_temporizador()
+
+        # Actualizar cabecera superior para no mostrar un evento/turno futuro inexistente
+        if self.lbl_aviso_noticia and self.lbl_aviso_noticia.winfo_exists():
+            self.lbl_aviso_noticia.config(
+                text="🏁 SIMULACIÓN FINALIZADA — RESUMEN Y CLASIFICACIÓN FINAL",
+                fg="#1e8449",
+                bg="#d4efdf",
+            )
+        if self.lbl_info_mercado and self.lbl_info_mercado.winfo_exists():
+            resumen_macro = (
+                f"--- CIERRE AÑO {self.simulador.año_actual} "
+                f"({self.simulador.turno_actual} turnos completados) ---\n"
+                f"Población Final: {int(sum(self.simulador.cohortes)):,} hab. | "
+                f"Poder Adquisitivo Final: {self.simulador.poder_adquisitivo:.2f} | "
+                f"IPC Final: {self.simulador.ipc_actual:.1f}"
+            )
+            self.lbl_info_mercado.config(text=resumen_macro)
+
         marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
         nombre_foto_dinero = f"historial_dinero_{marca_tiempo}.png"
         nombre_foto_piramide = (
@@ -1026,7 +1314,7 @@ class AplicacionGUI:
             )
             estado_str = "QUEBRADA" if emp.quebrada else "ACTIVA"
 
-            tk.Label(frame_tabla, text=f"{i+1}", bg="white").grid(row=i + 1, column=0)
+            tk.Label(frame_tabla, text=f"{i + 1}", bg="white").grid(row=i + 1, column=0)
             tk.Label(
                 frame_tabla,
                 text=emp.nombre,
@@ -1062,8 +1350,8 @@ class AplicacionGUI:
             font=("Arial", 11, "bold"),
             bg="#8e44ad",
             fg="white",
-            command=lambda: graficar_historial_dinero(
-                self.simulador, guardar_imagen=False, mostrar_grafico=True
+            command=lambda: self._mostrar_figura_matplotlib(
+                "Evolución del Capital", crear_figura_historial_dinero(self.simulador)
             ),
         ).pack(side="left", padx=6)
         tk.Button(
@@ -1072,8 +1360,8 @@ class AplicacionGUI:
             font=("Arial", 11, "bold"),
             bg="#16a085",
             fg="white",
-            command=lambda: graficar_piramide_demografica(
-                self.simulador, guardar_imagen=False, mostrar_grafico=True
+            command=lambda: self._mostrar_figura_matplotlib(
+                "Pirámide Demográfica Final", crear_figura_piramide_demografica(self.simulador)
             ),
         ).pack(side="left", padx=6)
         tk.Button(
@@ -1086,7 +1374,7 @@ class AplicacionGUI:
         ).pack(side="left", padx=10)
         tk.Button(
             frame_botones,
-            text="Ꭼ Jugar de Nuevo",
+            text="🔄 Jugar de Nuevo",
             font=("Arial", 12, "bold"),
             bg="#27ae60",
             fg="white",

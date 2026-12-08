@@ -8,31 +8,42 @@ except ImportError:
     import config
 
 
-def graficar_historial_dinero(
-    simulador, guardar_imagen=True, nombre_archivo=None, mostrar_grafico=False
-):
-    """Genera el gráfico histórico del capital disponible por constructora."""
-    import matplotlib.pyplot as plt
+def crear_figura_historial_dinero(simulador):
+    """Construye la figura de Matplotlib con el capital disponible por constructora."""
+    from matplotlib.figure import Figure
     import matplotlib.ticker as mticker
 
-    if not nombre_archivo:
-        marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
-        nombre_archivo = f"historial_dinero_{marca_tiempo}.png"
+    fig = Figure(figsize=(12, 6.5), dpi=100)
+    ax = fig.add_subplot(111)
 
-    fig, ax = plt.subplots(figsize=(13, 7))
     for empresa in simulador.empresas:
-        anios = [
-            config.ANIO_INICIAL + i * config.PASO_ANIOS
-            for i in range(len(empresa.historial_dinero))
-        ]
+        n_puntos = len(empresa.historial_dinero)
+        if len(simulador.historial_anios) >= n_puntos:
+            anios = simulador.historial_anios[:n_puntos]
+        else:
+            anios = [
+                config.ANIO_INICIAL + i * config.PASO_ANIOS
+                for i in range(n_puntos)
+            ]
+        etiqueta = f"{empresa.nombre} (Quebrada)" if empresa.quebrada else empresa.nombre
         ax.plot(
             anios,
             empresa.historial_dinero,
             marker="o",
             color=empresa.color,
-            label=empresa.nombre,
+            label=etiqueta,
             linewidth=2.5,
         )
+        if empresa.quebrada and anios:
+            ax.scatter(
+                [anios[-1]],
+                [empresa.historial_dinero[-1]],
+                marker="x",
+                s=110,
+                linewidths=2.5,
+                color=empresa.color,
+                zorder=5,
+            )
 
     ax.set_title(
         "Evolución del Capital Disponible de las Constructoras",
@@ -46,27 +57,38 @@ def graficar_historial_dinero(
     ax.legend(loc="best", frameon=True, shadow=True, facecolor="white", edgecolor="gray")
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, pos: f"{x:,.0f}€"))
     fig.tight_layout()
+    return fig
+
+
+def graficar_historial_dinero(
+        simulador, guardar_imagen=True, nombre_archivo=None, mostrar_grafico=False
+):
+    """Genera el gráfico histórico del capital disponible por constructora."""
+    if not nombre_archivo:
+        marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
+        nombre_archivo = f"historial_dinero_{marca_tiempo}.png"
+
+    fig = crear_figura_historial_dinero(simulador)
 
     if guardar_imagen:
         fig.savefig(nombre_archivo, dpi=300)
     if mostrar_grafico:
+        import matplotlib.pyplot as plt
+
+        # Para uso interactivo fuera de Tkinter se vincula a un gestor pyplot
+        dummy = plt.figure()
+        manager = dummy.canvas.manager
+        manager.canvas.figure = fig
+        fig.set_canvas(manager.canvas)
         plt.show()
-    else:
-        plt.close(fig)
     return nombre_archivo
 
 
-def graficar_piramide_demografica(
-    simulador, guardar_imagen=True, nombre_archivo=None, mostrar_grafico=False
-):
-    """Genera una pirámide demográfica con los tramos clave del modelo resaltados."""
-    import matplotlib.pyplot as plt
-    import matplotlib.ticker as mticker
+def crear_figura_piramide_demografica(simulador):
+    """Construye la figura de Matplotlib con la pirámide demográfica."""
+    from matplotlib.figure import Figure
     from matplotlib.patches import Patch
-
-    if not nombre_archivo:
-        marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
-        nombre_archivo = f"piramide_demografica_{simulador.año_actual}_{marca_tiempo}.png"
+    import matplotlib.ticker as mticker
 
     etiquetas = simulador.etiquetas_cohortes()
     posiciones = list(range(len(simulador.cohortes)))
@@ -75,7 +97,8 @@ def graficar_piramide_demografica(
     poblacion_total = int(sum(simulador.cohortes))
     demanda_neta, casas_liberadas = simulador.estimar_demanda_y_costes()
 
-    fig, ax = plt.subplots(figsize=(11, 8))
+    fig = Figure(figsize=(10.5, 7.5), dpi=100)
+    ax = fig.add_subplot(111)
     ax.axhspan(4.5, 5.5, color="#d4efdf", alpha=0.7, zorder=0)
     ax.axhspan(13.5, 17.5, color="#fadbd8", alpha=0.65, zorder=0)
     ax.barh(posiciones, hombres, height=0.78, color="#2980b9", edgecolor="#1b4f72")
@@ -98,7 +121,7 @@ def graficar_piramide_demografica(
             etiqueta.set_fontweight("bold")
 
     ax.set_title(
-        f"Pirámide Demográfica - Año {simulador.año_actual}\n"
+        f"Pirámide Demográfica - Año {simulador.ano_actual}\n"
         f"Población Total: {poblacion_total:,} hab. | "
         f"Demanda Neta: {demanda_neta:,} casas | Liberadas: {casas_liberadas:,}",
         fontsize=13,
@@ -115,11 +138,27 @@ def graficar_piramide_demografica(
     ]
     ax.legend(handles=leyenda, loc="upper right", frameon=True, facecolor="white", edgecolor="gray")
     fig.tight_layout()
+    return fig
+
+
+def graficar_piramide_demografica(
+        simulador, guardar_imagen=True, nombre_archivo=None, mostrar_grafico=False
+):
+    """Genera una pirámide demográfica con los tramos clave del modelo resaltados."""
+    if not nombre_archivo:
+        marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
+        nombre_archivo = f"piramide_demografica_{simulador.ano_actual}_{marca_tiempo}.png"
+
+    fig = crear_figura_piramide_demografica(simulador)
 
     if guardar_imagen:
         fig.savefig(nombre_archivo, dpi=300)
     if mostrar_grafico:
+        import matplotlib.pyplot as plt
+
+        dummy = plt.figure()
+        manager = dummy.canvas.manager
+        manager.canvas.figure = fig
+        fig.set_canvas(manager.canvas)
         plt.show()
-    else:
-        plt.close(fig)
     return nombre_archivo

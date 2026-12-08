@@ -43,6 +43,11 @@ COLORES_GRAFICA = [
     "#f39c12",
     "#d35400",
     "#16a085",
+    "#c0392b",
+    "#2c3e50",
+    "#1abc9c",
+    "#7f8c8d",
+    "#e84393",
 ]
 
 # =========================================================================
@@ -85,6 +90,15 @@ TASA_INTERES_MIN = 0.02
 TASA_INTERES_MAX = 0.05
 TURNOS_NEGATIVO_QUIEBRA = 2
 
+# Límite prudencial de financiación externa por turno (evita apalancamiento infinito)
+LIMITE_PRESTAMO_BASE = PRESUPUESTO_INICIAL
+FACTOR_LIMITE_CREDITO = 2.0
+
+# Parámetros demográficos
+# Tasa de reemplazo en equilibrio (4 tramos fértiles * 0.50 = 2.0 nacimientos por mujer con PA=1.0 y cobertura=1.0).
+# Evita tanto la explosión demográfica (0.90) como el colapso poblacional en ciclos largos.
+TASA_NATALIDAD_BASE = 0.50
+
 # Cohortes demográficas iniciales estructuradas por tramos de 5 años
 COHORTES_INICIALES = [
     2500, 2600, 2800, 3000, 3200, 3500,
@@ -93,6 +107,7 @@ COHORTES_INICIALES = [
 ]
 
 # Pool de eventos macroeconómicos aleatorios: (nombre, delta_poder_adq, delta_ipc)
+# Incluye 19 eventos distintos para cubrir junto al Impuesto de Lujo los 20 turnos.
 POOL_EVENTOS_BASE = [
     ("Crisis Financiera Global", -0.20, 15.0),
     ("Boom Demográfico Regional", 0.15, 5.0),
@@ -104,10 +119,20 @@ POOL_EVENTOS_BASE = [
     ("Inversión de Fondos Extranjeros", 0.15, 12.0),
     ("Periodo de Estabilidad de Precios", 0.00, -8.0),
     ("Auge del Turismo e Inversión Vacacional", 0.10, 8.0),
+    ("Encarecimiento de Materias Primas", -0.05, 18.0),
+    ("Bajada de Tipos Hipotecarios", 0.15, 4.0),
+    ("Recorte del Gasto Público en Infraestructuras", -0.10, -6.0),
+    ("Expansión del Transporte Metropolitano", 0.12, 6.0),
+    ("Crisis Energética Internacional", -0.15, 16.0),
+    ("Plan Estatal de Rehabilitación Urbana", 0.08, 3.0),
+    ("Fuga de Talento y Desaceleración Laboral", -0.12, -5.0),
+    ("Reforma Fiscal Pro-Inversión", 0.10, -4.0),
+    ("Saturación Logística en Suministros", -0.05, 12.0),
 ]
 
 EVENTO_IMPUESTO_LUJO = (
-    "🔴 PRIMICIA: Proyecto de Impuesto de Lujo (Afectará a los costes del turno)",
+    "🔴 PRIMICIA: Proyecto de Impuesto de Lujo "
+    "(Subirá permanentemente los costes a partir del próximo turno)",
     0.0,
     0.0,
     True,
