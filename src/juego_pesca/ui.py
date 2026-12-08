@@ -5,9 +5,10 @@ para el Simulador de Pesca Escolar.
 
 import tkinter as tk
 from tkinter import messagebox
+
 import matplotlib.pyplot as plt
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import seaborn as sns
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 try:
     from . import config
@@ -18,6 +19,13 @@ except ImportError:
 
 # Configuración de estilo global para seaborn
 sns.set_theme(style=config.SEABORN_STYLE)
+
+
+def _formatear_k(valor: float) -> str:
+    """Formatea cifras grandes para etiquetas de leyenda (ej. 250000 -> '250k')."""
+    if valor >= 1000:
+        return f"{valor / 1000:g}k"
+    return str(int(valor))
 
 
 # =====================================================================
@@ -42,6 +50,7 @@ class AplicacionGUI:
         self.root.title(config.TITULO_APP)
         self.root.geometry(config.GEOMETRIA_VENTANA)
         self.root.configure(bg=config.COLOR_FONDO)
+        self.root.protocol("WM_DELETE_WINDOW", self.al_cerrar)
 
         self.simulador = None
         self.filas_empresas = []
@@ -51,6 +60,11 @@ class AplicacionGUI:
         self.canvas_plot = None
 
         self.crear_pantalla_inicio()
+
+    def al_cerrar(self):
+        """Libera la figura de Matplotlib y cierra la aplicación de forma limpia."""
+        plt.close(self.fig)
+        self.root.destroy()
 
     # -----------------------------------------------------------------
     # Pantalla 1: Formulario de Registro Inicial
@@ -98,18 +112,16 @@ class AplicacionGUI:
         )
         self.panel_superior.pack(fill="x", padx=10, pady=10)
 
-        # Textos informativos de precios del mercado
         self.lbl_info_mercado = tk.Label(
             self.panel_superior,
             text="",
-            font=("Courier", 12, "bold"),
+            font=("Courier", 11, "bold"),
             justify="left",
             bg=config.COLOR_PANEL_SUPERIOR,
             fg="#2c3e50",
         )
         self.lbl_info_mercado.pack(side="left", padx=15, pady=10)
 
-        # Contenedor para el gráfico de matplotlib
         self.frame_grafica = tk.Frame(self.panel_superior, bg="white")
         self.frame_grafica.pack(side="right", padx=15, pady=10)
 
@@ -127,12 +139,11 @@ class AplicacionGUI:
         )
         self.panel_central.pack(fill="x", padx=10, pady=5)
 
-        # Cabeceras de tabla
         cabeceras = [
             ("Empresa", 15),
-            ("Capital", 15),
-            ("Barcos Máximos", 15),
-            ("¿Cuántos alquilas?", 20),
+            ("Capital", 16),
+            ("Barcos Máx. (c/créd.)", 20),
+            ("¿Cuántos alquilas?", 18),
         ]
         for col_idx, (texto, ancho) in enumerate(cabeceras):
             tk.Label(
@@ -143,7 +154,6 @@ class AplicacionGUI:
                 width=ancho,
             ).grid(row=0, column=col_idx, pady=5)
 
-        # Filas adaptativas según el número de empresas participantes
         for i, emp in enumerate(self.simulador.empresas):
             fila_gui = i + 1
             tk.Label(
@@ -173,22 +183,23 @@ class AplicacionGUI:
             lbl_max.grid(row=fila_gui, column=2, pady=5)
 
             var_barcos = tk.StringVar(value="0")
-            tk.Entry(
+            entry_barcos = tk.Entry(
                 self.panel_central,
                 textvariable=var_barcos,
                 width=15,
                 justify="center",
                 font=("Arial", 11),
-            ).grid(row=fila_gui, column=3, pady=5)
+            )
+            entry_barcos.grid(row=fila_gui, column=3, pady=5)
 
             self.filas_empresas.append({
                 "empresa": emp,
                 "lbl_cap": lbl_cap,
                 "lbl_max": lbl_max,
                 "var_barcos": var_barcos,
+                "entry_barcos": entry_barcos,
             })
 
-        # Botón para ejecutar transacciones y pasar el turno
         self.btn_confirmar = tk.Button(
             self.panel_central,
             text="PESCAR Y AVANZAR MES",
@@ -204,9 +215,12 @@ class AplicacionGUI:
             pady=15,
         )
 
-        # --- Panel Inferior: Consola de Texto Log / Historial ---
+        # --- Panel Inferior: Consola de Texto Log / Historial con Scroll ---
         self.panel_inferior = tk.Frame(self.root)
         self.panel_inferior.pack(fill="both", expand=True, padx=10, pady=10)
+
+        scrollbar = tk.Scrollbar(self.panel_inferior)
+        scrollbar.pack(side="right", fill="y")
 
         self.txt_log = tk.Text(
             self.panel_inferior,
@@ -214,53 +228,77 @@ class AplicacionGUI:
             font=("Courier", 10),
             bg=config.COLOR_CONSOLA_BG,
             fg=config.COLOR_CONSOLA_FG,
+            yscrollcommand=scrollbar.set,
         )
-        self.txt_log.pack(fill="both", expand=True)
+        self.txt_log.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=self.txt_log.yview)
 
     # -----------------------------------------------------------------
     # Funciones de Dibujo en Tiempo Real (Matplotlib)
     # -----------------------------------------------------------------
     def dibujar_grafica_ecosistema(self):
         """
-        Dibuja el histórico dinámico de la población de peces usando matplotlib/seaborn embebido.
+        Dibuja el histórico confirmado de la población de peces usando matplotlib/seaborn.
         """
         self.ax.clear()
 
-        historial = self.simulador.historial_poblacion
-        meses = self.simulador.historial_meses_nombres
+        meses, historial = self.simulador.obtener_historial_visible()
+        juego_terminado = self.simulador.mes_idx >= len(self.simulador.meses)
 
-        # Graficar población
-        sns.lineplot(
-            x=range(len(historial)),
-            y=historial,
-            marker="o",
-            ax=self.ax,
-            color="#3498db",
-            label="Población",
-        )
-
-        # Líneas de referencia
+        # Líneas de referencia dinámicas
         self.ax.axhline(
             self.simulador.capacidad_carga,
             color="#2ecc71",
             linestyle="--",
-            label="Límite (250k)",
+            label=f"Capacidad ({_formatear_k(self.simulador.capacidad_carga)})",
         )
         self.ax.axhline(
-            config.UMBRAL_PELIGRO_PECES,
+            self.simulador.umbral_sostenible,
+            color="#f39c12",
+            linestyle=":",
+            label=f"Sostenible ({_formatear_k(self.simulador.umbral_sostenible)})",
+        )
+        self.ax.axhline(
+            self.simulador.umbral_peligro,
             color="#e74c3c",
             linestyle="--",
-            label="Peligro (20k)",
+            label=f"Peligro ({_formatear_k(self.simulador.umbral_peligro)})",
         )
 
-        # Configurar ejes y título
-        self.ax.set_title("Histórico Población de Peces", fontsize=10, fontweight="bold")
-        self.ax.set_xticks(range(len(historial)))
-        self.ax.set_xticklabels(meses, rotation=45, ha="right", fontsize=8)
+        if historial:
+            sns.lineplot(
+                x=range(len(historial)),
+                y=historial,
+                marker="o",
+                ax=self.ax,
+                color="#3498db",
+                label="Población",
+            )
+            self.ax.set_xticks(range(len(historial)))
+            self.ax.set_xticklabels(meses, rotation=45, ha="right", fontsize=8)
+        else:
+            self.ax.set_xlim(0, 1)
+            self.ax.set_xticks([])
+            self.ax.text(
+                0.5,
+                self.simulador.capacidad_carga * 0.5,
+                "Sin datos confirmados aún\n(Se revelarán al cerrar el primer mes)",
+                ha="center",
+                va="center",
+                fontsize=9,
+                color="#7f8c8d",
+            )
+
+        titulo = (
+            "Histórico Final: Población de Peces"
+            if juego_terminado
+            else "Población Confirmada (hasta el turno anterior)"
+        )
+        self.ax.set_title(titulo, fontsize=10, fontweight="bold")
         self.ax.set_ylabel("Nº Peces", fontsize=8)
         self.ax.tick_params(axis="both", which="major", labelsize=8)
-        self.ax.legend(fontsize=8, loc="upper left")
-        self.ax.set_ylim(0, self.simulador.capacidad_carga + 20000)
+        self.ax.legend(fontsize=7, loc="upper left")
+        self.ax.set_ylim(0, self.simulador.capacidad_carga * 1.1)
 
         self.fig.tight_layout()
         self.canvas_plot.draw()
@@ -270,11 +308,27 @@ class AplicacionGUI:
     # =====================================================================
     def iniciar_juego(self):
         """
-        Controlador: Valida la entrada de participantes e inicializa el simulador principal.
+        Controlador: Valida la entrada de participantes (no vacía y sin duplicados)
+        e inicializa el simulador principal.
         """
         nombres = [n.strip() for n in self.entry_nombres.get().split(",") if n.strip()]
         if not nombres:
             messagebox.showerror("Error", "Debes introducir al menos un nombre.")
+            return
+
+        vistos = set()
+        duplicados = []
+        for nombre in nombres:
+            clave = nombre.lower()
+            if clave in vistos:
+                duplicados.append(nombre)
+            vistos.add(clave)
+
+        if duplicados:
+            messagebox.showerror(
+                "Nombres duplicados",
+                f"Cada empresa debe tener un nombre único. Repetidos: {', '.join(duplicados)}",
+            )
             return
 
         self.simulador = SimuladorPesca(nombres)
@@ -284,43 +338,67 @@ class AplicacionGUI:
 
     def actualizar_pantalla(self):
         """
-        Sincroniza el estado del Modelo de datos con la interfaz de usuario en cada nuevo mes.
+        Sincroniza el estado del Modelo de datos con la interfaz de usuario en cada turno
+        y asegura el refresco final tras cerrar el último mes.
         """
-        # Verificación de fin del año de pesca (12 meses transcurridos)
-        if self.simulador.mes_idx >= len(self.simulador.meses):
-            mensaje = "¡El año ha terminado!\n"
-            pob_final = self.simulador.poblacion_peces
-            if pob_final < config.UMBRAL_PELIGRO_PECES:
-                mensaje += "El ecosistema ha COLAPSADO por la sobrepesca."
-            elif pob_final > config.UMBRAL_SOSTENIBLE_PECES:
-                mensaje += "ÉXITO: Habéis mantenido el ecosistema sostenible."
-            else:
-                mensaje += "El ecosistema está muy débil, pero ha sobrevivido."
+        juego_terminado = self.simulador.mes_idx >= len(self.simulador.meses)
 
-            messagebox.showinfo("Fin del Juego", mensaje)
+        # 1. Actualizar gráfica siempre (incluyendo el cierre de agosto)
+        self.dibujar_grafica_ecosistema()
+
+        # 2. Caso de fin de año: actualizar saldos finales, cabecera y mostrar veredicto
+        if juego_terminado:
+            pob_final = self.simulador.poblacion_peces
+            if pob_final < self.simulador.umbral_peligro:
+                estado_eco = "COLAPSADO por sobrepesca"
+                mensaje_eco = "El ecosistema ha COLAPSADO por la sobrepesca."
+            elif pob_final >= self.simulador.umbral_sostenible:
+                estado_eco = "SOSTENIBLE"
+                mensaje_eco = "ÉXITO: Habéis mantenido el ecosistema sostenible."
+            else:
+                estado_eco = "DÉBIL (en riesgo)"
+                mensaje_eco = "El ecosistema está muy débil, pero ha sobrevivido."
+
+            info_final = "TEMPORADA FINALIZADA (12 MESES)\n"
+            info_final += "--------------------------------\n"
+            info_final += f"Población final: {int(pob_final):,} peces\n"
+            info_final += f"Estado ecosistema: {estado_eco}\n"
+            self.lbl_info_mercado.config(text=info_final)
+
+            for fila in self.filas_empresas:
+                emp = fila["empresa"]
+                color_cap = "#27ae60" if emp.dinero >= 0 else "#e74c3c"
+                fila["lbl_cap"].config(text=f"{emp.dinero:,.2f} €", fg=color_cap)
+                fila["lbl_max"].config(text="Fin")
+                fila["var_barcos"].set("0")
+                fila["entry_barcos"].config(state="disabled")
+
             self.btn_confirmar.config(state="disabled")
+            messagebox.showinfo("Fin del Juego", f"¡El año ha terminado!\n{mensaje_eco}")
             return
 
+        # 3. Turno activo: actualizar datos de mercado y controles de flota
         precio_barco = self.simulador.calcular_precio_barco()
         precio_pescado = self.simulador.calcular_precio_pescado()
         mes_actual = self.simulador.meses[self.simulador.mes_idx]
 
-        # Actualizar labels principales de datos de mercado
-        info = f"MES ACTUAL: {mes_actual.upper()}\n"
-        info += "--------------------------------\n"
-        info += f"Precio alquiler Barco: {precio_barco:,.2f} €\n"
-        info += f"Precio Venta Pescado:  {precio_pescado:,.2f} €/ud\n"
-        info += "\n(La población de peces real\nse revelará tras alquilar)"
+        info = f"MES ACTUAL: {mes_actual.upper()} ({self.simulador.mes_idx + 1}/{len(self.simulador.meses)})\n"
+        info += "------------------------------------\n"
+        info += f"Alquiler Barco:   {precio_barco:,.2f} €\n"
+        info += f"Precio Pescado:   {precio_pescado:,.2f} €/ud\n"
+        info += f"Coste Fijo Mes:   {config.COSTE_FIJO_MENSUAL:,.2f} €\n"
+        info += f"Línea Crédito:    {config.LIMITE_CREDITO:,.0f} € ({config.TASA_INTERES_CREDITO * 100:.0f}% int.)\n"
+        info += "\n(La población real del mes\nse revelará tras alquilar)"
 
         self.lbl_info_mercado.config(text=info)
-        self.dibujar_grafica_ecosistema()
 
-        # Sincronización de capital individual de empresas en la interfaz
         for fila in self.filas_empresas:
             emp = fila["empresa"]
-            max_barcos = int(emp.dinero // precio_barco)
+            poder_adquisitivo = emp.dinero + config.LIMITE_CREDITO
+            max_barcos = max(0, int(poder_adquisitivo // precio_barco))
+            color_cap = "#27ae60" if emp.dinero >= 0 else "#e74c3c"
 
-            fila["lbl_cap"].config(text=f"{emp.dinero:,.2f} €")
+            fila["lbl_cap"].config(text=f"{emp.dinero:,.2f} €", fg=color_cap)
             fila["lbl_max"].config(text=f"Máx: {max_barcos}")
             fila["var_barcos"].set("0")
 
@@ -331,7 +409,7 @@ class AplicacionGUI:
         precio_barco = self.simulador.calcular_precio_barco()
         decisiones = {}
 
-        # 1. Validación de datos de los campos de entrada de la interfaz
+        # 1. Validación de entradas
         for fila in self.filas_empresas:
             emp = fila["empresa"]
             try:
@@ -346,27 +424,31 @@ class AplicacionGUI:
                 return
 
             coste = b * precio_barco
-            if coste > emp.dinero:
+            poder_adquisitivo = emp.dinero + config.LIMITE_CREDITO
+            if coste > poder_adquisitivo:
                 messagebox.showerror(
-                    "Bancarrota",
-                    f"¡{emp.nombre} no tiene dinero!\nDinero: {emp.dinero:,.2f} €\nIntenta gastar: {coste:,.2f} €",
+                    "Límite de crédito superado",
+                    f"¡{emp.nombre} no puede financiar esa flota!\n"
+                    f"Capital: {emp.dinero:,.2f} €\n"
+                    f"Disponible con crédito: {poder_adquisitivo:,.2f} €\n"
+                    f"Coste flota: {coste:,.2f} €",
                 )
                 return
 
             decisiones[emp.nombre] = b
 
-        # 2. Transfiere y resuelve el mes en el modelo matemático
+        # 2. Resolver mes en el modelo matemático
         log_resultado = self.simulador.resolver_mes(decisiones)
         self.escribir_log(log_resultado)
 
-        # 3. Ordena y actualiza el Ranking de capital actual en consola
+        # 3. Mostrar ranking actualizado en consola
         ranking = self.simulador.obtener_ranking()
         log_ranking = "RANKING ACTUAL\n"
         for i, emp in enumerate(ranking):
             log_ranking += f"{i+1}. {emp.nombre}: {emp.dinero:,.2f} €\n"
         self.escribir_log(log_ranking + "\n")
 
-        # 4. Actualizar Interfaz (Avanzar al siguiente mes)
+        # 4. Avanzar interfaz al siguiente mes (o cierre de temporada)
         self.actualizar_pantalla()
 
     def escribir_log(self, texto):
