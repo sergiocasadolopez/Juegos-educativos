@@ -142,8 +142,8 @@ class Constructora:
             "historial_beneficio": self.historial_beneficio,
             "total_construidas": self.total_construidas,
             "total_vendidas": self.total_vendidas,
-            "prestamo_pendiente": self.prestamo_pendiente,
-            "interes_acumulado": self.interes_acumulado,
+            "préstamo_pendiente": self.prestamo_pendiente,
+            "interés_acumulado": self.interes_acumulado,
             "turnos_negativo": self.turnos_negativo,
             "quebrada": self.quebrada,
         }
@@ -165,8 +165,8 @@ class Constructora:
         self.historial_beneficio = data["historial_beneficio"]
         self.total_construidas = data["total_construidas"]
         self.total_vendidas = data["total_vendidas"]
-        self.prestamo_pendiente = data["prestamo_pendiente"]
-        self.interes_acumulado = data["interes_acumulado"]
+        self.prestamo_pendiente = data["préstamo_pendiente"]
+        self.interes_acumulado = data["interés_acumulado"]
         self.turnos_negativo = data.get("turnos_negativo", 0)
         self.quebrada = data.get("quebrada", False)
 

@@ -2,7 +2,7 @@
 
 Colección de simuladores económicos y de gestión en Python con interfaz gráfica (Tkinter) orientados a entornos educativos.
 
-Actualmente el proyecto incluye dos simuladores independientes organizados en paquetes modulares dentro de `src/`, separando **configuración**, **motor de simulación**, **interfaz de usuario (IU)** y **ejecución principal**.
+Actualmente, el proyecto incluye dos simuladores independientes organizados en paquetes modulares dentro de `src/`, separando **configuración**, **motor de simulación**, **interfaz de usuario (IU)** y **ejecución principal**.
 
 ---
 
