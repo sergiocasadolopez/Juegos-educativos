@@ -442,8 +442,8 @@ class SimuladorInmobiliario:
             )
             if not emp.quebrada:
                 log += (
-                    f"{emp.nombre}: Inversión: {gastos:,.0f}€ | Beneficio: {beneficio:,.0f}€"
-                    f"{log_deuda}{log_mantenimiento} | Rentabilidad: {rentabilidad:.1f}%\n"
+                    f"{emp.nombre}: Inversión: {float(gastos):,.0f}€ | Beneficio: {float(beneficio):,.0f}€"
+                    f"{log_deuda}{log_mantenimiento} | Rentabilidad: {float(rentabilidad):.1f}%\n"
                 )
 
         self.avanzar_demografia(oferta_total, demanda_neta)
@@ -455,7 +455,7 @@ class SimuladorInmobiliario:
         self.preparar_siguiente_evento()
         return log
 
-    def avanzar_demografia(self, oferta_vivienda, demanda_vivienda):
+    def avanzar_demografia(self, oferta_vivienda: int, demanda_vivienda: int) -> None:
         """
         Envejece las cohortes de edad cada 5 años, procesando natalidades y defunciones basadas
         en el bienestar económico (poder adquisitivo y cobertura de vivienda).

@@ -27,6 +27,18 @@ class AplicacionGUI:
     """
 
     def __init__(self, root):
+        self.entry_nombres = None
+        self.lbl_aviso_noticia = None
+        self.panel_superior = None
+        self.lbl_info_mercado = None
+        self.canvas_ipc = None
+        self.canvas_rentabilidad = None
+        self.panel_central = None
+        self.btn_confirmar = None
+        self.btn_guardar = None
+        self.panel_inferior = None
+        self.txt_log = None
+        self.frame_inicio = None
         self.root = root
         self.root.title(config.TITULO_APP)
         self.root.geometry(config.GEOMETRIA_VENTANA)

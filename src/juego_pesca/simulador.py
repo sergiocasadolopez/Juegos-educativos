@@ -68,7 +68,7 @@ class SimuladorPesca:
         precio = self.precio_base_barco * (0.90 + 0.10 * factor_demanda)
         return max(config.PRECIO_MINIMO_BARCO, round(precio, 2))
 
-    def calcular_precio_pescado(self):
+    def calcular_precio_pescado(self) -> float:
         """
         Determina el precio de venta del pescado según la estacionalidad y la escasez del recurso.
         """
