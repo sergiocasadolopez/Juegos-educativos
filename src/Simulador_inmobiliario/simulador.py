@@ -112,7 +112,7 @@ class GestorPartidas:
             "version_esquema": VERSION_ESQUEMA_GUARDADO,
             "fecha_guardado": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "presupuesto_inicial": simulador.presupuesto_inicial,
-            "año_actual": simulador.ano_actual,
+            "ano_actual": simulador.ano_actual,
             "turno_actual": simulador.turno_actual,
             "poder_adquisitivo": simulador.poder_adquisitivo,
             "ipc_actual": simulador.ipc_actual,
@@ -157,12 +157,8 @@ class GestorPartidas:
             nombres = [emp_data["nombre"] for emp_data in estado["empresas"]]
             simulador = SimuladorInmobiliario(nombres)
 
-        simulador.presupuesto_inicial = estado.get(
-            "presupuesto_inicial", simulador.presupuesto_inicial
-        )
-        simulador.ano_actual = estado.get(
-            "año_actual", estado.get("ano_actual", config.ANIO_INICIAL)
-        )
+        simulador.presupuesto_inicial = estado.get("presupuesto_inicial", simulador.presupuesto_inicial)
+        simulador.ano_actual = estado.get("ano_actual", config.ANIO_INICIAL)
         simulador.turno_actual = int(estado["turno_actual"])
         simulador.poder_adquisitivo = float(estado["poder_adquisitivo"])
         simulador.ipc_actual = float(estado["ipc_actual"])
@@ -317,15 +313,6 @@ class SimuladorInmobiliario:
         self.evento_anunciado = None
         self.preparar_siguiente_evento()
         self.estimar_demanda_y_costes()
-
-    @property
-    def ano_actual(self):
-        """Alias sin tilde para mantener compatibilidad con partidas y clientes antiguos."""
-        return self.ano_actual
-
-    @ano_actual.setter
-    def ano_actual(self, valor):
-        self.ano_actual = valor
 
     @staticmethod
     def etiquetas_cohortes():

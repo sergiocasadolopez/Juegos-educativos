@@ -483,7 +483,7 @@ class AplicacionGUI:
             )
         if self.lbl_timer_turno and self.lbl_timer_turno.winfo_exists() and self.simulador:
             self.lbl_timer_turno.config(
-                text=f"AÑO {self.simulador.año_actual} · TURNO "
+                text=f"AÑO {self.simulador.ano_actual} · TURNO "
                 f"{min(self.simulador.turno_actual + 1, config.MAX_TURNOS)}/{config.MAX_TURNOS}"
             )
         if self.lbl_timer_estado and self.lbl_timer_estado.winfo_exists():
@@ -995,7 +995,7 @@ class AplicacionGUI:
         canvas.create_text(
             ancho / 2,
             20,
-            text=f"Pirámide Demográfica - Año {self.simulador.año_actual} "
+            text=f"Pirámide Demográfica - Año {self.simulador.ano_actual} "
             f"(Total: {total:,} hab.)",
             font=("Arial", 13, "bold"),
             fill="#2c3e50",
@@ -1088,7 +1088,7 @@ class AplicacionGUI:
 
         demanda_neta, _ = self.simulador.estimar_demanda_y_costes()
         info = (
-            f"--- AÑO {self.simulador.año_actual} "
+            f"--- AÑO {self.simulador.ano_actual} "
             f"(Turno {self.simulador.turno_actual + 1}/{config.MAX_TURNOS}) ---\n"
         )
         info += (
@@ -1226,7 +1226,7 @@ class AplicacionGUI:
             )
         if self.lbl_info_mercado and self.lbl_info_mercado.winfo_exists():
             resumen_macro = (
-                f"--- CIERRE AÑO {self.simulador.año_actual} "
+                f"--- CIERRE AÑO {self.simulador.ano_actual} "
                 f"({self.simulador.turno_actual} turnos completados) ---\n"
                 f"Población Final: {int(sum(self.simulador.cohortes)):,} hab. | "
                 f"Poder Adquisitivo Final: {self.simulador.poder_adquisitivo:.2f} | "
@@ -1237,7 +1237,7 @@ class AplicacionGUI:
         marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
         nombre_foto_dinero = f"historial_dinero_{marca_tiempo}.png"
         nombre_foto_piramide = (
-            f"piramide_demografica_{self.simulador.año_actual}_{marca_tiempo}.png"
+            f"piramide_demografica_{self.simulador.ano_actual}_{marca_tiempo}.png"
         )
         try:
             ruta_dinero = graficar_historial_dinero(
